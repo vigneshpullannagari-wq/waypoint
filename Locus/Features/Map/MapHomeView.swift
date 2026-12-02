@@ -37,6 +37,7 @@ struct MapHomeView: View {
     @State private var saveTarget: CLLocationCoordinate2D?
     @State private var saveName = ""
     @State private var toast: String?
+    @State private var toastIcon = "star.fill"
 
     private let cardShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
@@ -135,6 +136,10 @@ struct MapHomeView: View {
             .onTapGesture { point in
                 searchFocused = false
                 guard !suppressNextMapTap, !isDraggingPin else { return }
+                if session.isLocked && !drawMode {
+                    showToast("Locked here. Tap 🔒 to unlock.", icon: "lock.fill")
+                    return
+                }
                 pinSelected = false
                 placePin(at: point, proxy: proxy)
             }
@@ -208,7 +213,7 @@ struct MapHomeView: View {
         }
         .overlay(alignment: .center) {
             if let toast {
-                Label(toast, systemImage: "star.fill")
+                Label(toast, systemImage: toastIcon)
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -373,12 +378,49 @@ struct MapHomeView: View {
     private var bottomChrome: some View {
         VStack(spacing: 12) {
             if session.joystickActive {
-                JoystickPad { vector in
-                    session.updateJoystick(vector: vector)
+                HStack(alignment: .bottom, spacing: 10) {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Button {
+                            session.holdDirection.toggle()
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        } label: {
+                            Label("Auto-walk", systemImage: session.holdDirection ? "checkmark.circle.fill" : "circle")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(session.holdDirection ? Color.black : Color.primary)
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                                .background(Capsule().fill(session.holdDirection ? LocusTheme.accentSecondary : Color.clear))
+                                .locusGlass(.regular, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("When on, you keep moving after you let go of the stick")
+
+                        if hypot(session.heldVector.dx, session.heldVector.dy) > 0.08 {
+                            Button {
+                                session.clearHeldDirection()
+                                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                            } label: {
+                                Label("Stop walking", systemImage: "stop.fill")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
+                                    .background(Capsule().fill(LocusTheme.danger))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.opacity)
+                        }
+                    }
+                    JoystickPad(held: session.heldVector) { vector in
+                        session.updateJoystick(vector: vector)
+                    }
+                    .frame(width: 148, height: 148)
                 }
-                .frame(width: 148, height: 148)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .animation(.easeInOut(duration: 0.2), value: session.heldVector.dx)
             }
 
             VStack(spacing: 0) {
@@ -489,6 +531,7 @@ struct MapHomeView: View {
         if session.status == .connecting { return "Connecting…" }
         if case .reconnecting = session.status { return "Reconnecting…" }
         if session.status.isDropped { return "Connection lost" }
+        if session.isLocked { return "Locked" }
         if session.routeActive { return session.routePaused ? "Route paused" : "Following route" }
         if session.joystickActive { return "Joystick" }
         return "Spoofing"
@@ -525,6 +568,27 @@ struct MapHomeView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if session.isSpoofing {
+                    Button {
+                        if session.isLocked {
+                            session.unlock()
+                            showToast("Unlocked", icon: "lock.open.fill")
+                        } else {
+                            session.lock()
+                            if session.isLocked { showToast("Locked here", icon: "lock.fill") }
+                        }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    } label: {
+                        Image(systemName: session.isLocked ? "lock.fill" : "lock.open")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(session.isLocked ? Color.black : Color.primary)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(session.isLocked ? LocusTheme.accent : Color.primary.opacity(0.08)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(session.isLocked ? "Unlock location" : "Lock location here")
+                }
                 if let sim = session.simulated {
                     Button {
                         askToSave(sim, suggested: session.simulatedLabel)
@@ -575,14 +639,60 @@ struct MapHomeView: View {
                 }
             }
 
-            if let pin = session.pin, !pinMatchesSimulated, !session.routeActive, !session.joystickActive {
-                PrimaryButton(title: "Move to pin", systemImage: "location.north.fill") {
-                    session.teleport(to: pin, name: pinPlaceName, pairing: pairing)
+            if session.isLocked {
+                Label("Stays here until you unlock. If the connection drops, it’s put back when you open Waypoint.", systemImage: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                if let pin = session.pin, !pinMatchesSimulated, !session.routeActive, !session.joystickActive {
+                    HStack(spacing: 10) {
+                        PrimaryButton(title: "Jump", systemImage: "location.north.fill") {
+                            session.teleport(to: pin, name: pinPlaceName, pairing: pairing)
+                        }
+                        SecondaryButton(
+                            title: isRouting ? "Finding road…" : travelTitle,
+                            systemImage: session.travelMode.icon
+                        ) {
+                            travelToPin(pin)
+                        }
+                        .disabled(isRouting)
+                    }
+                    .disabled(session.isBusy)
                 }
-                .disabled(session.isBusy)
-            }
 
-            movementRow
+                movementRow
+            }
+        }
+    }
+
+    private var travelTitle: String {
+        switch session.travelMode {
+        case .walk: return "Walk here"
+        case .run: return "Run here"
+        case .cycle: return "Cycle here"
+        case .drive: return "Drive here"
+        }
+    }
+
+    /// Travel from the spoofed spot to the pin along real roads at the chosen speed,
+    /// hands-free. Falls back to a straight line if Apple Maps finds no road.
+    private func travelToPin(_ pin: CLLocationCoordinate2D) {
+        guard let start = session.simulated else { return }
+        isRouting = true
+        Task {
+            var path: [CLLocationCoordinate2D]
+            do {
+                path = try await RouteBuilder.roadRoute(from: start, to: pin, mode: session.travelMode)
+            } catch {
+                path = RouteBuilder.sample(coordinates: [start, pin], every: 10)
+                showToast("No road found, going straight", icon: "arrow.up.right")
+            }
+            if let last = path.last, SpoofSession.distance(last, pin) > 3 {
+                path.append(pin)
+            }
+            isRouting = false
+            routeCoords = path
+            session.followRoute(path, loop: false, pairing: pairing)
         }
     }
 
@@ -724,7 +834,8 @@ struct MapHomeView: View {
         showToast(name.isEmpty ? "Saved to Places" : "Saved as \(name)")
     }
 
-    private func showToast(_ text: String) {
+    private func showToast(_ text: String, icon: String = "star.fill") {
+        toastIcon = icon
         toast = text
         Task {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
@@ -957,6 +1068,29 @@ struct PrimaryButton: View {
                 .frame(height: 48)
                 .background(Capsule().fill(LocusTheme.accent.opacity(isEnabled ? 1 : 0.45)))
                 .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SecondaryButton: View {
+    var title: String
+    var systemImage: String
+    var action: () -> Void
+    @Environment(\.isEnabled) var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Capsule().fill(Color.primary.opacity(0.1)))
+                .contentShape(Capsule())
+                .opacity(isEnabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)
     }

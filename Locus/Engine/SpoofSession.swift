@@ -97,6 +97,20 @@ final class SpoofSession: ObservableObject {
         didSet { UserDefaults.standard.set(naturalDrift, forKey: driftKey) }
     }
 
+    /// Locked: the spot can't be moved (map taps, joystick, routes, drift) and is
+    /// put back automatically when the app is opened again.
+    @Published private(set) var isLocked = false
+
+    /// Joystick keeps walking in the last direction after you let go.
+    @Published var holdDirection: Bool {
+        didSet {
+            UserDefaults.standard.set(holdDirection, forKey: holdKey)
+            if !holdDirection { clearHeldDirection() }
+        }
+    }
+    /// The direction being held (zero when not auto-walking).
+    @Published private(set) var heldVector: CGVector = .zero
+
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
 
@@ -110,17 +124,22 @@ final class SpoofSession: ObservableObject {
     private var tickInFlight = false
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var joystickVector: CGVector = .zero
+    private var lastStickVector: CGVector = .zero
+    private var isRestoring = false
     private let locationKeeper = BackgroundKeepAlive()
 
     private let favoritesKey = "locus.favorites"
     private let recentsKey = "locus.recents"
     private let speedFactorKey = "waypoint.speedFactor"
     private let driftKey = "waypoint.naturalDrift"
+    private let holdKey = "waypoint.holdDirection"
+    private let lockKey = "waypoint.lockedPlace"
 
     init() {
         let storedFactor = UserDefaults.standard.double(forKey: "waypoint.speedFactor")
         speedFactor = storedFactor == 0 ? 1.0 : min(3, max(0.5, storedFactor))
         naturalDrift = UserDefaults.standard.bool(forKey: "waypoint.naturalDrift")
+        holdDirection = UserDefaults.standard.bool(forKey: "waypoint.holdDirection")
         favorites = SavedPlace.load(key: favoritesKey)
         recents = SavedPlace.load(key: recentsKey)
     }
@@ -148,6 +167,10 @@ final class SpoofSession: ObservableObject {
             lastError = "Pair this iPhone in Settings first."
             return
         }
+        guard !isLocked else {
+            lastError = "Your location is locked. Tap the lock to unlock it first."
+            return
+        }
         cancelRoute()
         pin = coordinate
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -164,6 +187,7 @@ final class SpoofSession: ObservableObject {
 
     func stop(pairing: PairingStore) {
         generation += 1
+        unlock()
         cancelRoute()
         stopJoystick()
         stopResend()
@@ -217,6 +241,10 @@ final class SpoofSession: ObservableObject {
             lastError = "Pair this iPhone in Settings first."
             return
         }
+        guard !isLocked else {
+            lastError = "Your location is locked. Tap the lock to unlock it first."
+            return
+        }
         let start = simulated ?? pin ?? locationKeeper.lastKnownCoordinate
         guard let start else {
             lastError = "Drop a pin or teleport somewhere before using the joystick."
@@ -247,12 +275,30 @@ final class SpoofSession: ObservableObject {
     }
 
     func updateJoystick(vector: CGVector) {
-        joystickVector = vector
+        if hypot(vector.dx, vector.dy) > 0.08 {
+            joystickVector = vector
+            lastStickVector = vector
+        } else if holdDirection, hypot(lastStickVector.dx, lastStickVector.dy) > 0.08 {
+            // Let go with Auto-walk on: keep going the same way.
+            heldVector = lastStickVector
+            joystickVector = lastStickVector
+        } else {
+            joystickVector = .zero
+        }
+    }
+
+    /// Stop auto-walking but keep the joystick open.
+    func clearHeldDirection() {
+        heldVector = .zero
+        lastStickVector = .zero
+        joystickVector = .zero
     }
 
     func stopJoystick() {
         joystickActive = false
         joystickVector = .zero
+        lastStickVector = .zero
+        heldVector = .zero
         joystickTimer?.invalidate()
         joystickTimer = nil
     }
@@ -281,6 +327,10 @@ final class SpoofSession: ObservableObject {
     func followRoute(_ coordinates: [CLLocationCoordinate2D], loop: Bool, pairing: PairingStore) {
         guard pairing.hasPairingFile else {
             lastError = "Pair this iPhone in Settings first."
+            return
+        }
+        guard !isLocked else {
+            lastError = "Your location is locked. Tap the lock to unlock it first."
             return
         }
         guard coordinates.count >= 2 else {
@@ -366,6 +416,54 @@ final class SpoofSession: ObservableObject {
     static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
         CLLocation(latitude: a.latitude, longitude: a.longitude)
             .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
+    }
+
+    // MARK: - Lock
+
+    func lock() {
+        guard isSpoofing, let sim = simulated else {
+            lastError = "Teleport somewhere first, then lock it."
+            return
+        }
+        cancelRoute()
+        stopJoystick()
+        isLocked = true
+        let place = SavedPlace(
+            name: simulatedLabel ?? Self.coordinateLabel(sim),
+            latitude: sim.latitude,
+            longitude: sim.longitude
+        )
+        SavedPlace.save([place], key: lockKey)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    func unlock() {
+        isLocked = false
+        UserDefaults.standard.removeObject(forKey: lockKey)
+    }
+
+    /// Called when the app opens / comes to the front. If a spot was locked and the
+    /// spoof isn't running (app was closed, tunnel dropped), put it back.
+    func restoreLockIfNeeded(pairing: PairingStore) {
+        guard !isRestoring,
+              pairing.hasPairingFile,
+              let place = SavedPlace.load(key: lockKey).first else { return }
+        if isSpoofing, let sim = simulated, Self.distance(sim, place.coordinate) < 3 {
+            isLocked = true
+            return
+        }
+        guard status == .idle || status.isDropped else { return }
+        isRestoring = true
+        Task {
+            let ok = await apply(place.coordinate, pairing: pairing, markRecent: false)
+            isRestoring = false
+            if ok {
+                isLocked = true
+                simulatedLabel = place.name
+            } else {
+                lastError = "Couldn’t put back your locked location. Connect LocalDevVPN on Wi‑Fi, then open Waypoint again. (Tap Stop to forget the lock.)"
+            }
+        }
     }
 
     // MARK: - Favorites & recents
@@ -534,7 +632,7 @@ final class SpoofSession: ObservableObject {
                     || (self.joystickActive && hypot(self.joystickVector.dx, self.joystickVector.dy) > 0.08)
                 guard !moving else { return }
                 var target = sim
-                if self.naturalDrift {
+                if self.naturalDrift && !self.isLocked {
                     let r = Double.random(in: 1...6)
                     let angle = Double.random(in: 0..<(2 * .pi))
                     target = self.offset(coordinate: sim, eastMeters: r * cos(angle), northMeters: r * sin(angle))
