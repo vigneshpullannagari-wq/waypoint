@@ -446,12 +446,46 @@ struct MapHomeView: View {
     private var cardContent: some View {
         if drawMode {
             drawingCard
+        } else if session.waitingForDataOff {
+            mobileDataCard
         } else if showsLiveCard {
             liveCard
         } else if let pin = session.pin {
             pinCard(pin)
         } else {
             emptyCard
+        }
+    }
+
+    private var mobileDataCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                IconBadge(systemName: "antenna.radiowaves.left.and.right.slash", tint: LocusTheme.statusWarn)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Turn off Mobile Data for a moment")
+                        .font(.headline)
+                    Text("iOS only lets Waypoint start without mobile data. You can turn it back on right after.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                StepLine(number: 1, text: "Keep LocalDevVPN connected (turn it on first).")
+                StepLine(number: 2, text: "Open Control Center → turn off Mobile Data, or turn on Airplane Mode.")
+                StepLine(number: 3, text: "Waypoint connects by itself. Then turn Mobile Data back on.")
+            }
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Waiting for Mobile Data to turn off…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Cancel") { session.cancelWaitingForDataOff() }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
     }
 
@@ -617,6 +651,31 @@ struct MapHomeView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Return to your real location")
+            }
+
+            if session.dataCanComeBack {
+                Button {
+                    session.dataCanComeBack = false
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(LocusTheme.statusGood)
+                        Text("Connected. You can turn Mobile Data back on.")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LocusTheme.statusGood.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+            } else if session.status.isDropped && session.cellularOnly {
+                Label("To reconnect, turn off Mobile Data for a moment. Waypoint reconnects by itself, then you can turn it back on.", systemImage: "antenna.radiowaves.left.and.right.slash")
+                    .font(.caption)
+                    .foregroundStyle(LocusTheme.statusWarn)
             }
 
             if session.routeActive {
@@ -1070,6 +1129,24 @@ struct PrimaryButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct StepLine: View {
+    var number: Int
+    var text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.black)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(LocusTheme.accent))
+            Text(text)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

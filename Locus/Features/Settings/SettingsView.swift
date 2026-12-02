@@ -94,7 +94,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Tunnel")
                 } footer: {
-                    Text("Connect LocalDevVPN before teleporting. Default tunnel IP is 10.7.0.1. Start a spoof on Wi‑Fi first; it can keep working on cellular afterward.")
+                    Text("Connect LocalDevVPN before teleporting. Default tunnel IP is 10.7.0.1. No Wi‑Fi? Waypoint will ask you to turn Mobile Data off for a moment while it connects; turn it back on after.")
                 }
 
                 Section {

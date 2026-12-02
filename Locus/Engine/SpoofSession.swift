@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import Network
 import UIKit
 import UserNotifications
 
@@ -111,6 +112,16 @@ final class SpoofSession: ObservableObject {
     /// The direction being held (zero when not auto-walking).
     @Published private(set) var heldVector: CGVector = .zero
 
+    // Mobile data: the first connection can't be made over cellular (Apple limit),
+    // so we wait for Mobile Data to be switched off, connect, then say it can go back on.
+    @Published private(set) var cellularOnly = false
+    @Published private(set) var waitingForDataOff = false
+    @Published var dataCanComeBack = false
+    private var pendingStart: (() -> Void)?
+    private var startedViaDataOff = false
+    private weak var lastPairing: PairingStore?
+    private let pathMonitor = NWPathMonitor()
+
     @Published var favorites: [SavedPlace] = []
     @Published var recents: [SavedPlace] = []
 
@@ -142,6 +153,62 @@ final class SpoofSession: ObservableObject {
         holdDirection = UserDefaults.standard.bool(forKey: "waypoint.holdDirection")
         favorites = SavedPlace.load(key: favoritesKey)
         recents = SavedPlace.load(key: recentsKey)
+        startPathMonitor()
+    }
+
+    // MARK: - Network (Wi‑Fi vs mobile data)
+
+    private func startPathMonitor() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let interfaces = path.availableInterfaces.map(\.type)
+            let hasWiFi = interfaces.contains(.wifi) || interfaces.contains(.wiredEthernet)
+            let hasCellular = interfaces.contains(.cellular)
+            let onlyCellular = path.status == .satisfied && hasCellular && !hasWiFi
+            Task { @MainActor in self?.networkChanged(cellularOnly: onlyCellular) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "waypoint.network"))
+    }
+
+    private func networkChanged(cellularOnly value: Bool) {
+        let changed = value != cellularOnly
+        cellularOnly = value
+        guard changed else { return }
+        if value {
+            // Mobile data is back on: the running spoof keeps going.
+            dataCanComeBack = false
+            return
+        }
+        // Mobile data just went off (or Wi‑Fi appeared).
+        if waitingForDataOff, let action = pendingStart {
+            pendingStart = nil
+            waitingForDataOff = false
+            startedViaDataOff = true
+            Task {
+                // Give iOS a moment to settle its routes before connecting.
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                action()
+            }
+        } else if status.isDropped, let sim = simulated, let pairing = lastPairing {
+            startedViaDataOff = true
+            status = .reconnecting
+            Task { await apply(sim, pairing: pairing, markRecent: false, showBusy: false) }
+        }
+    }
+
+    /// The first connection can't go over mobile data. If that's the situation, park
+    /// the action until Mobile Data is turned off and return true.
+    private func deferIfOnlyMobileData(_ action: @escaping () -> Void) -> Bool {
+        guard cellularOnly, !LocationEngine.isSessionActive else { return false }
+        pendingStart = action
+        waitingForDataOff = true
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        return true
+    }
+
+    func cancelWaitingForDataOff() {
+        pendingStart = nil
+        waitingForDataOff = false
+        startedViaDataOff = false
     }
 
     var isSpoofing: Bool {
@@ -171,6 +238,10 @@ final class SpoofSession: ObservableObject {
             lastError = "Your location is locked. Tap the lock to unlock it first."
             return
         }
+        if deferIfOnlyMobileData({ [weak self] in self?.teleport(to: coordinate, name: name, pairing: pairing) }) {
+            pin = coordinate
+            return
+        }
         cancelRoute()
         pin = coordinate
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -188,6 +259,8 @@ final class SpoofSession: ObservableObject {
     func stop(pairing: PairingStore) {
         generation += 1
         unlock()
+        cancelWaitingForDataOff()
+        dataCanComeBack = false
         cancelRoute()
         stopJoystick()
         stopResend()
@@ -243,6 +316,9 @@ final class SpoofSession: ObservableObject {
         }
         guard !isLocked else {
             lastError = "Your location is locked. Tap the lock to unlock it first."
+            return
+        }
+        if deferIfOnlyMobileData({ [weak self] in self?.startJoystick(pairing: pairing) }) {
             return
         }
         let start = simulated ?? pin ?? locationKeeper.lastKnownCoordinate
@@ -335,6 +411,9 @@ final class SpoofSession: ObservableObject {
         }
         guard coordinates.count >= 2 else {
             lastError = "Build or draw a route first."
+            return
+        }
+        if deferIfOnlyMobileData({ [weak self] in self?.followRoute(coordinates, loop: loop, pairing: pairing) }) {
             return
         }
         cancelRoute()
@@ -453,6 +532,9 @@ final class SpoofSession: ObservableObject {
             return
         }
         guard status == .idle || status.isDropped else { return }
+        if deferIfOnlyMobileData({ [weak self] in self?.restoreLockIfNeeded(pairing: pairing) }) {
+            return
+        }
         isRestoring = true
         Task {
             let ok = await apply(place.coordinate, pairing: pairing, markRecent: false)
@@ -461,7 +543,7 @@ final class SpoofSession: ObservableObject {
                 isLocked = true
                 simulatedLabel = place.name
             } else {
-                lastError = "Couldn’t put back your locked location. Connect LocalDevVPN on Wi‑Fi, then open Waypoint again. (Tap Stop to forget the lock.)"
+                lastError = "Couldn’t put back your locked location. Connect LocalDevVPN, then open Waypoint again. (Tap Stop to forget the lock.)"
             }
         }
     }
@@ -574,6 +656,7 @@ final class SpoofSession: ObservableObject {
             status = .connecting
         }
         if showBusy { isBusy = true }
+        lastPairing = pairing
         let myGeneration = generation
         let path = pairing.pairingPath
         let ip = TunnelConfig.targetIP
@@ -601,6 +684,12 @@ final class SpoofSession: ObservableObject {
             pin = coordinate
             status = .active
             lastError = nil
+            if startedViaDataOff {
+                startedViaDataOff = false
+                dataCanComeBack = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                postNotification(title: "Waypoint connected", body: "You can turn Mobile Data back on now.")
+            }
             beginBackground()
             locationKeeper.start()
             if resendTimer == nil { startResend(pairing: pairing) }
@@ -610,6 +699,7 @@ final class SpoofSession: ObservableObject {
             }
             return true
         case .failure(let error):
+            startedViaDataOff = false
             lastError = error.localizedDescription
             if simulated != nil {
                 status = .dropped(error.localizedDescription)
@@ -706,6 +796,16 @@ final class SpoofSession: ObservableObject {
         guard backgroundTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundTask)
         backgroundTask = .invalid
+    }
+
+    private func postNotification(title: String, body: String) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
     }
 
     private func postDropNotification(_ message: String) {

@@ -72,7 +72,7 @@ Done. The pairing is saved on the phone.
 ## Using it
 
 - **LocalDevVPN must be connected.** The top pill says "Connect LocalDevVPN" if it isn't. Tap it.
-- **Start on Wi-Fi** the first time each session. It keeps working on mobile data after that.
+- **Wi-Fi or mobile data.** On Wi-Fi it just works. On mobile data only, Waypoint asks you to **turn off Mobile Data for a few seconds** (Control Center) while it connects. It connects by itself, then tells you to turn Mobile Data back on, and the spoof keeps running. Turn on LocalDevVPN *before* turning data off.
 - **Teleport:** tap the map or search (you can also paste coordinates like `17.385, 78.4867`) → **Teleport**.
 - **Stop** returns you to your real location.
 - **Routes:** Routes tab → choose Walk / Run / Cycle / Drive and speed → Find route → Start. Pause, resume, or repeat.
@@ -87,7 +87,7 @@ Done. The pairing is saved on the phone.
 
 | Problem | Fix |
 |---|---|
-| "Could not open the developer tunnel" | Connect LocalDevVPN, be on Wi-Fi, try again. |
+| "Could not open the developer tunnel" | Connect LocalDevVPN, then use Wi-Fi or turn Mobile Data off for a moment, and try again. |
 | "Could not read the RPPairing file" | Settings → Remove pairing file → pair again (step 6). |
 | Waypoint won't open after a week | SideStore → Refresh All (LocalDevVPN on). |
 | Spoof stops when the phone locks for long | Keep Waypoint in the background (don't swipe it away). It re-sends the location and reconnects on its own. |

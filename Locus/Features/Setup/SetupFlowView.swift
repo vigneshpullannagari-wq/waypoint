@@ -327,7 +327,7 @@ struct SetupFlowView: View {
                         tipRow(systemImage: "arrow.down.app.fill", title: "Install", detail: "Get LocalDevVPN from the App Store.")
                         tipRow(systemImage: "power.circle.fill", title: "Connect", detail: "Open it and turn the VPN on. Leave the default IP alone.")
                     }
-                    tipRow(systemImage: "wifi", title: "First teleport on Wi‑Fi", detail: "Start your first teleport while on Wi‑Fi. After that, it can keep working on cellular.")
+                    tipRow(systemImage: "antenna.radiowaves.left.and.right.slash", title: "No Wi‑Fi? No problem", detail: "On mobile data, Waypoint asks you to turn Mobile Data off for a few seconds while it connects. Turn it back on after; the spoof keeps running.")
                 }
                 .padding(18)
                 .locusGlass(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
