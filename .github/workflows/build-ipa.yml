@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Intel Macs: the free Apple-chip pool is often full. Either works for iPhone builds.
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
