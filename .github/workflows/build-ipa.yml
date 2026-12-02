@@ -1,0 +1,101 @@
+# Builds an UNSIGNED Waypoint.ipa on GitHub's free macOS machines.
+# SideStore signs it with your own Apple ID when you install it.
+#
+# Run it: GitHub → your repo → Actions → "Build IPA" → Run workflow.
+# When it finishes, the IPA is attached to a release called "Latest build"
+# (easy to download on your iPhone) and also saved as a workflow artifact.
+
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # needed only to publish the release with the IPA
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # The location library is 95 MB, too big to upload through GitHub's website,
+      # so it is downloaded from the original Locus project at a fixed commit and
+      # rejected unless its SHA-256 fingerprint matches exactly.
+      - name: Get location library (checksum verified)
+        env:
+          LIB_URL: https://raw.githubusercontent.com/ChrisMack32/Locus/bd0c1c39509ddc76ffe2c295624df903132b556f/Vendor/idevice/libidevice_ffi.a
+          LIB_SHA256: 05e6f58f082ee9f866a60763debe9b016e003005d424ac227b8d459686a2b575
+          HEADER_SHA256: 23b7a97ed37ebd9bc53e7620b9da8a9d1b5961f05252201462b7c5bd39e0fcc0
+        run: |
+          xcodebuild -version
+          if [ ! -f Vendor/idevice/libidevice_ffi.a ]; then
+            curl -fsSL "$LIB_URL" -o Vendor/idevice/libidevice_ffi.a
+          fi
+          echo "$LIB_SHA256  Vendor/idevice/libidevice_ffi.a" | shasum -a 256 -c -
+          echo "$HEADER_SHA256  Vendor/idevice/idevice.h" | shasum -a 256 -c -
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Locus.xcodeproj \
+            -scheme Locus \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Locus.app
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Locus.app Payload/
+          zip -qry Waypoint.ipa Payload
+          shasum -a 256 Waypoint.ipa | tee Waypoint.ipa.sha256
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Save IPA as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Waypoint-ipa
+          path: |
+            Waypoint.ipa
+            Waypoint.ipa.sha256
+
+      - name: Publish "Latest build" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: Latest build
+          body: "Unsigned Waypoint.ipa built from commit ${{ github.sha }}. Install it with SideStore."
+          prerelease: true
+          make_latest: false
+          files: |
+            Waypoint.ipa
+            Waypoint.ipa.sha256
