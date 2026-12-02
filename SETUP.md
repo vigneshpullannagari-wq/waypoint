@@ -78,6 +78,7 @@ Done. The pairing is saved on the phone.
 - **Walk there / Drive there:** on a pin, tap one and you travel there along roads. Pause anytime.
 - **Lock:** while spoofing, tap 🔓. Nothing can move you until you tap it again.
 - **Stop & return to real location** ends everything.
+- **The bottom card folds** into a slim bar to give the map more room. Tap it (or swipe up) to open; tap the handle (or swipe down) to fold. It opens by itself when you drop a pin.
 - **Tabs** at the bottom: **Places** (saved + recent), **Route**, **Speed**, **Settings**.
 - **Route:** type a place or address in **From** and **To** (or pick current location, a saved place, or the dropped pin). The route is found automatically; tap **Start**.
 - **Asking first:** tapping a saved place shows it on the map and asks "Teleport to …?" before moving you. Turn this off in Settings → Ask before teleporting.

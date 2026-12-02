@@ -43,6 +43,8 @@ struct MapHomeView: View {
     @State private var toast: String?
     @State private var toastIcon = "checkmark"
     @State private var pendingTeleport: PendingTeleport?
+    /// Bottom card folded into a slim bar so the map gets the screen.
+    @State private var cardExpanded = false
     @AppStorage("waypoint.confirmTeleport") private var confirmTeleport = true
 
     private struct PendingTeleport: Equatable {
@@ -436,14 +438,78 @@ struct MapHomeView: View {
 
     // MARK: - Bottom card
 
+    /// Drawing and the mobile-data steps always need the full card.
+    private var cardMustBeOpen: Bool {
+        cardState == .drawing || cardState == .waitingForData
+    }
+
     private var bottomCard: some View {
+        Group {
+            if cardExpanded || cardMustBeOpen {
+                expandedCard
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                collapsedBar
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        // Swipe down to fold, up to open.
+        .gesture(
+            DragGesture(minimumDistance: 14)
+                .onEnded { value in
+                    if value.translation.height > 30 { setCard(expanded: false) }
+                    else if value.translation.height < -30 { setCard(expanded: true) }
+                }
+        )
+        .animation(.spring(response: 0.36, dampingFraction: 0.88), value: cardExpanded)
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: cardState)
+        .onChange(of: cardState) { _, state in
+            switch state {
+            case .pin, .drawing, .waitingForData: setCard(expanded: true)
+            case .home: setCard(expanded: false)
+            case .live:
+                // Just teleported / started: fold so you can see the map.
+                if !session.dataCanComeBack { setCard(expanded: false) }
+            }
+        }
+        .onChange(of: pinKey) { _, key in
+            // A new pin while spoofing: open so Jump / Walk / Drive are right there.
+            if !key.isEmpty && hasNewPin && !session.routeActive { setCard(expanded: true) }
+        }
+        .onChange(of: session.dataCanComeBack) { _, show in
+            if show { setCard(expanded: true) }
+        }
+    }
+
+    private func setCard(expanded: Bool) {
+        guard cardExpanded != expanded else { return }
+        cardExpanded = expanded
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private var expandedCard: some View {
         VStack(spacing: 0) {
+            if !cardMustBeOpen {
+                Button { setCard(expanded: false) } label: {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.45))
+                        .frame(width: 40, height: 5)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .padding(.bottom, 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Make smaller")
+            }
             cardContent
                 .padding(.horizontal, 18)
-                .padding(.top, 18)
+                .padding(.top, cardMustBeOpen ? 18 : 8)
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if cardState != .drawing && cardState != .waitingForData {
+            if !cardMustBeOpen {
                 Divider().opacity(0.5)
                 tabBar
                     .padding(.horizontal, 8)
@@ -451,11 +517,127 @@ struct MapHomeView: View {
                     .padding(.bottom, 6)
             }
         }
-            .locusGlass(.regular, in: cardShape)
-            .contentShape(cardShape)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 4)
-            .animation(.spring(response: 0.34, dampingFraction: 0.88), value: cardState)
+        .locusGlass(.regular, in: cardShape)
+        .contentShape(cardShape)
+    }
+
+    // MARK: Folded bar
+
+    private var collapsedTitle: String {
+        switch cardState {
+        case .live: return liveTitle
+        case .pin: return pinPlaceName ?? "Dropped pin"
+        default: return "Where to?"
+        }
+    }
+
+    private var collapsedSubtitle: String {
+        switch cardState {
+        case .live:
+            if session.routeActive {
+                return "\(Format.distance(session.routeRemainingMeters)) left"
+            }
+            return session.simulatedLabel ?? session.simulated.map(Format.coordinate) ?? "Starting…"
+        case .pin:
+            return pinAddress ?? session.pin.map(Format.coordinate) ?? ""
+        default:
+            if !tunnel.connected { return "Turn on LocalDevVPN" }
+            return session.favorites.isEmpty ? "Tap to search, save and plan" : "\(session.favorites.count) saved place\(session.favorites.count == 1 ? "" : "s")"
+        }
+    }
+
+    private var collapsedIcon: String {
+        switch cardState {
+        case .live:
+            if session.isLocked { return "lock.fill" }
+            return session.routeActive ? session.travelMode.icon : "location.fill"
+        case .pin: return "mappin"
+        default: return "magnifyingglass"
+        }
+    }
+
+    private var collapsedTint: Color {
+        switch cardState {
+        case .live: return liveColor
+        case .pin: return LocusTheme.danger
+        default: return statusColor
+        }
+    }
+
+    private var collapsedBar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { setCard(expanded: true) } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle().fill(collapsedTint.opacity(0.18)).frame(width: 38, height: 38)
+                            Image(systemName: collapsedIcon)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(collapsedTint)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(collapsedTitle)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(collapsedSubtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.up")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows the full card")
+
+                // One quick action so you rarely need to open the card.
+                switch cardState {
+                case .live:
+                    if session.routeActive {
+                        CircleButton(systemName: session.routePaused ? "play.fill" : "pause.fill", label: session.routePaused ? "Resume" : "Pause") {
+                            session.toggleRoutePause()
+                        }
+                    }
+                    CircleButton(systemName: "stop.fill", tint: LocusTheme.danger, label: "Stop and return to real location") {
+                        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                        session.stop(pairing: pairing)
+                    }
+                case .pin:
+                    if let pin = session.pin {
+                        Button {
+                            requestTeleport(pin, name: pinPlaceName)
+                        } label: {
+                            Text("Teleport")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 16)
+                                .frame(height: 38)
+                                .background(Capsule().fill(LocusTheme.accent))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(session.isBusy)
+                    }
+                default:
+                    EmptyView()
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 62)
+
+            if session.routeActive && cardState == .live {
+                ProgressView(value: session.routeProgress)
+                    .tint(LocusTheme.accent)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+        }
+        .locusGlass(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private enum CardState: Equatable { case drawing, waitingForData, live, pin, home }
