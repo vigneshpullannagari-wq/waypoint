@@ -33,6 +33,11 @@ struct MapHomeView: View {
     @State private var showRouteSheet = false
     @State private var showGPXImporter = false
 
+    // Naming a place before saving it
+    @State private var saveTarget: CLLocationCoordinate2D?
+    @State private var saveName = ""
+    @State private var toast: String?
+
     private let cardShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
     private var mapStyle: MapStyle {
@@ -190,6 +195,29 @@ struct MapHomeView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .alert("Name this place", isPresented: Binding(
+            get: { saveTarget != nil },
+            set: { if !$0 { saveTarget = nil } }
+        )) {
+            TextField("e.g. Home, College, Gym", text: $saveName)
+                .textInputAutocapitalization(.words)
+            Button("Cancel", role: .cancel) { saveTarget = nil }
+            Button("Save") { confirmSave() }
+        } message: {
+            Text("It will appear under Places so you can jump back any time.")
+        }
+        .overlay(alignment: .center) {
+            if let toast {
+                Label(toast, systemImage: "star.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .locusGlass(.regular, in: Capsule())
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: toast)
     }
 
     // MARK: - Top
@@ -441,9 +469,7 @@ struct MapHomeView: View {
                     tint: session.isFavorite(pin) ? LocusTheme.statusWarn : nil,
                     label: session.isFavorite(pin) ? "Remove from Places" : "Save to Places"
                 ) {
-                    let name = session.suggestedFavoriteName(for: pin, fallback: pinPlaceName ?? pinAddress)
-                    session.toggleFavorite(name: name, coordinate: pin)
-                    UISelectionFeedbackGenerator().selectionChanged()
+                    askToSave(pin, suggested: pinPlaceName ?? pinAddress)
                 }
 
                 SquareButton(systemName: "arrow.triangle.turn.up.right.diamond.fill", label: "Route here") {
@@ -499,6 +525,20 @@ struct MapHomeView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if let sim = session.simulated {
+                    Button {
+                        askToSave(sim, suggested: session.simulatedLabel)
+                    } label: {
+                        Image(systemName: session.isFavorite(sim) ? "star.fill" : "star")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(session.isFavorite(sim) ? LocusTheme.statusWarn : Color.primary)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(Color.primary.opacity(0.08)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(session.isFavorite(sim) ? "Remove from Places" : "Save this spot to Places")
+                }
                 Button {
                     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                     session.stop(pairing: pairing)
@@ -649,6 +689,46 @@ struct MapHomeView: View {
         suppressNextMapTap = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             suppressNextMapTap = false
+        }
+    }
+
+    /// Star tapped: un-save if already saved, otherwise ask for a name first.
+    private func askToSave(_ coordinate: CLLocationCoordinate2D, suggested: String?) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        if session.isFavorite(coordinate) {
+            session.toggleFavorite(name: "", coordinate: coordinate)
+            showToast("Removed from Places")
+            return
+        }
+        let trimmed = suggested?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Don't pre-fill "Looking up address…" / "No address here" / bare coordinates.
+        let usable = !trimmed.isEmpty
+            && trimmed != "No address here"
+            && Format.parseCoordinate(trimmed) == nil
+        saveName = usable ? trimmed : ""
+        saveTarget = coordinate
+    }
+
+    private func confirmSave() {
+        guard let target = saveTarget else { return }
+        let name = saveName.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.addFavorite(name: name, coordinate: target)
+        if let pin = session.pin, SpoofSession.distance(pin, target) < 3, !name.isEmpty {
+            pinPlaceName = name
+        }
+        if let sim = session.simulated, SpoofSession.distance(sim, target) < 3, !name.isEmpty {
+            session.simulatedLabel = name
+        }
+        saveTarget = nil
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showToast(name.isEmpty ? "Saved to Places" : "Saved as \(name)")
+    }
+
+    private func showToast(_ text: String) {
+        toast = text
+        Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if toast == text { toast = nil }
         }
     }
 

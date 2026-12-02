@@ -205,17 +205,32 @@ struct PlacesView: View {
 
     @State private var placeToRename: SavedPlace?
     @State private var renameText = ""
+    @State private var recentToSave: SavedPlace?
+    @State private var saveText = ""
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Favorites") {
+                Section {
                     if session.favorites.isEmpty {
-                        Text("Tap the star on a pin to save it here.")
+                        Text("Tap the ☆ on a pin or on your spoofed spot to save and name it.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(session.favorites) { place in
                         placeButton(place)
+                            .contextMenu {
+                                Button {
+                                    placeToRename = place
+                                    renameText = place.name
+                                } label: {
+                                    Label("Rename", systemImage: "pencil")
+                                }
+                                Button(role: .destructive) {
+                                    session.removeFavorite(place)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
                                     session.removeFavorite(place)
@@ -231,15 +246,28 @@ struct PlacesView: View {
                                 .tint(.gray)
                             }
                     }
+                } header: {
+                    Text("Saved")
+                } footer: {
+                    Text("Long-press or swipe left on a place to rename it.")
                 }
 
                 Section("Recents") {
                     if session.recents.isEmpty {
-                        Text("Places you teleport to show up here.")
+                        Text("Places you teleport to show up here. Swipe right on one to save it.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(session.recents) { place in
                         placeButton(place)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    recentToSave = place
+                                    saveText = Format.parseCoordinate(place.name) == nil ? place.name : ""
+                                } label: {
+                                    Label("Save", systemImage: "star.fill")
+                                }
+                                .tint(LocusTheme.statusWarn)
+                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
                                     session.removeRecent(place)
@@ -279,6 +307,21 @@ struct PlacesView: View {
                 }
             } message: {
                 Text("Choose a name you’ll recognize later.")
+            }
+            .alert("Name this place", isPresented: Binding(
+                get: { recentToSave != nil },
+                set: { if !$0 { recentToSave = nil } }
+            )) {
+                TextField("e.g. Home, College, Gym", text: $saveText)
+                Button("Cancel", role: .cancel) { recentToSave = nil }
+                Button("Save") {
+                    if let place = recentToSave {
+                        session.addFavorite(name: saveText, coordinate: place.coordinate)
+                    }
+                    recentToSave = nil
+                }
+            } message: {
+                Text("Saves this recent spot under Places.")
             }
         }
     }
