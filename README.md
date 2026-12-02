@@ -8,20 +8,15 @@ Based on [Locus](https://github.com/ChrisMack32/Locus) by ChrisMack32 (MIT licen
 
 ## Features
 
+- **One clean screen**: a map, one search bar (with a status dot and ⚙️), and one card at the bottom that shows only what matters right now
 - **Teleport** by tapping the map, searching a place, or pasting coordinates (`17.385, 78.4867`)
-- **Pin card** with the street address, save to Places, route here, copy coordinates
-- **Routes** on real roads (walk / run / cycle / drive), with distance and time, a progress bar, pause/resume, and repeat
-- **Draw your own path**, or import / share GPX files
-- **Joystick** with an adjustable speed, plus **Auto-walk**: let go and it keeps walking that way until you tap Stop walking
-- **Walk there / Cycle there / Drive there**: drop a pin and travel there along real roads, hands-free, from your spoofed or real location
-- **Lock**: freeze your location so nothing moves it; if the connection drops, it's put back when you open the app
-- **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects, then back on
-- **Name places** when you save them, rename them later, and save recent spots
-- **Speed control** from 0.5× to 3× for routes and the joystick
-- **Natural GPS drift** (optional): a small wobble while standing still, like a real signal
-- **Places**: saved spots and recent teleports
-- **Light / dark / system** theme
-- Background keep-alive and automatic reconnect, with a notification if the spoof drops
+- **Saved places** as one-tap chips on the home card, with automatic icons (Home 🏠, College 🎓, Gym 🏋️…)
+- **Walk there / Drive there** along real roads, hands-free, with progress, time left and pause
+- **Lock** your location so nothing moves it; it's put back if the connection drops
+- **Routes**: From → To like Apple Maps, repeat back and forth, draw your own path, GPX import/export
+- **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects
+- **Places**: Saved / Recent, search, rename, show on map
+- Light / dark / system theme, adjustable speed, optional natural GPS drift
 
 ## What changed from Locus
 

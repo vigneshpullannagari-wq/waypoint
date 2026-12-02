@@ -6,15 +6,13 @@ import UIKit
 import UserNotifications
 
 enum TravelMode: String, CaseIterable, Identifiable {
-    case walk, run, cycle, drive
+    case walk, drive
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .walk: return "Walk"
-        case .run: return "Run"
-        case .cycle: return "Cycle"
         case .drive: return "Drive"
         }
     }
@@ -22,8 +20,6 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .walk: return "figure.walk"
-        case .run: return "figure.run"
-        case .cycle: return "bicycle"
         case .drive: return "car.fill"
         }
     }
@@ -32,16 +28,14 @@ enum TravelMode: String, CaseIterable, Identifiable {
     var baseSpeed: CLLocationSpeed {
         switch self {
         case .walk: return 1.4
-        case .run: return 3.3
-        case .cycle: return 6.5
         case .drive: return 13.4
         }
     }
 
     var mkTransportType: MKDirectionsTransportType {
         switch self {
-        case .walk, .run: return .walking
-        case .cycle, .drive: return .automobile
+        case .walk: return .walking
+        case .drive: return .automobile
         }
     }
 }
@@ -80,7 +74,6 @@ final class SpoofSession: ObservableObject {
     @Published var mapStyleIndex: Int = 0
     @Published var lastError: String?
     @Published var isBusy = false
-    @Published var joystickActive = false
 
     // Route playback
     @Published private(set) var routeActive = false
@@ -88,7 +81,7 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var routeProgress: Double = 0
     @Published private(set) var routeTotalMeters: CLLocationDistance = 0
 
-    /// 0.5× … 3× on top of the travel mode's base speed (joystick + routes).
+    /// 0.5× … 3× on top of the travel mode's base speed (routes).
     @Published var speedFactor: Double {
         didSet { UserDefaults.standard.set(speedFactor, forKey: speedFactorKey) }
     }
@@ -98,19 +91,10 @@ final class SpoofSession: ObservableObject {
         didSet { UserDefaults.standard.set(naturalDrift, forKey: driftKey) }
     }
 
-    /// Locked: the spot can't be moved (map taps, joystick, routes, drift) and is
+    /// Locked: the spot can't be moved (map taps, routes, drift) and is
     /// put back automatically when the app is opened again.
     @Published private(set) var isLocked = false
 
-    /// Joystick keeps walking in the last direction after you let go.
-    @Published var holdDirection: Bool {
-        didSet {
-            UserDefaults.standard.set(holdDirection, forKey: holdKey)
-            if !holdDirection { clearHeldDirection() }
-        }
-    }
-    /// The direction being held (zero when not auto-walking).
-    @Published private(set) var heldVector: CGVector = .zero
 
     // Mobile data: the first connection can't be made over cellular (Apple limit),
     // so we wait for Mobile Data to be switched off, connect, then say it can go back on.
@@ -127,15 +111,11 @@ final class SpoofSession: ObservableObject {
 
     private var resendTimer: Timer?
     private var healthTimer: Timer?
-    private var joystickTimer: Timer?
     private var routeTask: Task<Void, Never>?
     private var routeID = 0
     /// Bumped by `stop`, so a connect that finishes afterwards is undone instead of shown.
     private var generation = 0
-    private var tickInFlight = false
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
-    private var joystickVector: CGVector = .zero
-    private var lastStickVector: CGVector = .zero
     private var isRestoring = false
     private let locationKeeper = BackgroundKeepAlive()
 
@@ -143,14 +123,12 @@ final class SpoofSession: ObservableObject {
     private let recentsKey = "locus.recents"
     private let speedFactorKey = "waypoint.speedFactor"
     private let driftKey = "waypoint.naturalDrift"
-    private let holdKey = "waypoint.holdDirection"
     private let lockKey = "waypoint.lockedPlace"
 
     init() {
         let storedFactor = UserDefaults.standard.double(forKey: "waypoint.speedFactor")
         speedFactor = storedFactor == 0 ? 1.0 : min(3, max(0.5, storedFactor))
         naturalDrift = UserDefaults.standard.bool(forKey: "waypoint.naturalDrift")
-        holdDirection = UserDefaults.standard.bool(forKey: "waypoint.holdDirection")
         favorites = SavedPlace.load(key: favoritesKey)
         recents = SavedPlace.load(key: recentsKey)
         startPathMonitor()
@@ -262,7 +240,6 @@ final class SpoofSession: ObservableObject {
         cancelWaitingForDataOff()
         dataCanComeBack = false
         cancelRoute()
-        stopJoystick()
         stopResend()
         stopHealth()
         isBusy = true
@@ -307,95 +284,6 @@ final class SpoofSession: ObservableObject {
         locationKeeper.start()
     }
 
-    // MARK: - Joystick
-
-    func startJoystick(pairing: PairingStore) {
-        guard pairing.hasPairingFile else {
-            lastError = "Pair this iPhone in Settings first."
-            return
-        }
-        guard !isLocked else {
-            lastError = "Your location is locked. Tap the lock to unlock it first."
-            return
-        }
-        if deferIfOnlyMobileData({ [weak self] in self?.startJoystick(pairing: pairing) }) {
-            return
-        }
-        let start = simulated ?? pin ?? locationKeeper.lastKnownCoordinate
-        guard let start else {
-            lastError = "Drop a pin or teleport somewhere before using the joystick."
-            return
-        }
-        cancelRoute()
-        joystickActive = true
-        Task {
-            if simulated == nil {
-                let ok = await apply(start, pairing: pairing, markRecent: false)
-                guard ok else {
-                    stopJoystick()
-                    return
-                }
-            }
-            guard joystickActive else { return }
-            startJoystickTimer(pairing: pairing)
-        }
-    }
-
-    private func startJoystickTimer(pairing: PairingStore) {
-        joystickTimer?.invalidate()
-        joystickTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tickJoystick(pairing: pairing)
-            }
-        }
-    }
-
-    func updateJoystick(vector: CGVector) {
-        if hypot(vector.dx, vector.dy) > 0.08 {
-            joystickVector = vector
-            lastStickVector = vector
-        } else if holdDirection, hypot(lastStickVector.dx, lastStickVector.dy) > 0.08 {
-            // Let go with Auto-walk on: keep going the same way.
-            heldVector = lastStickVector
-            joystickVector = lastStickVector
-        } else {
-            joystickVector = .zero
-        }
-    }
-
-    /// Stop auto-walking but keep the joystick open.
-    func clearHeldDirection() {
-        heldVector = .zero
-        lastStickVector = .zero
-        joystickVector = .zero
-    }
-
-    func stopJoystick() {
-        joystickActive = false
-        joystickVector = .zero
-        lastStickVector = .zero
-        heldVector = .zero
-        joystickTimer?.invalidate()
-        joystickTimer = nil
-    }
-
-    private func tickJoystick(pairing: PairingStore) {
-        guard joystickActive, !tickInFlight, let current = simulated else { return }
-        let magnitude = hypot(joystickVector.dx, joystickVector.dy)
-        guard magnitude > 0.08 else { return }
-        let nx = joystickVector.dx / magnitude
-        let ny = -joystickVector.dy / magnitude
-        let speed = travelMode.baseSpeed * speedFactor * min(1.0, magnitude) * Double.random(in: 0.9...1.1)
-        let meters = speed * 0.25
-        let next = offset(coordinate: current, eastMeters: nx * meters, northMeters: ny * meters)
-        tickInFlight = true
-        Task {
-            await apply(next, pairing: pairing, markRecent: false, showBusy: false)
-            simulatedLabel = nil
-            tickInFlight = false
-        }
-    }
-
     // MARK: - Routes
 
     /// Walks the path at the current travel mode × speed factor. `loop` goes back and forth
@@ -417,7 +305,6 @@ final class SpoofSession: ObservableObject {
             return
         }
         cancelRoute()
-        stopJoystick()
         routeID += 1
         let myID = routeID
         let total = Self.length(of: coordinates)
@@ -505,7 +392,6 @@ final class SpoofSession: ObservableObject {
             return
         }
         cancelRoute()
-        stopJoystick()
         isLocked = true
         let place = SavedPlace(
             name: simulatedLabel ?? Self.coordinateLabel(sim),
@@ -718,8 +604,7 @@ final class SpoofSession: ObservableObject {
             Task { @MainActor in
                 guard let self, let sim = self.simulated, self.isSpoofing else { return }
                 // Moving already sends fresh fixes.
-                let moving = (self.routeActive && !self.routePaused)
-                    || (self.joystickActive && hypot(self.joystickVector.dx, self.joystickVector.dy) > 0.08)
+                let moving = self.routeActive && !self.routePaused
                 guard !moving else { return }
                 var target = sim
                 if self.naturalDrift && !self.isLocked {

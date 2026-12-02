@@ -71,17 +71,16 @@ Done. The pairing is saved on the phone.
 
 ## Using it
 
-- **LocalDevVPN must be connected.** The top pill says "Connect LocalDevVPN" if it isn't. Tap it.
-- **Wi-Fi or mobile data.** On Wi-Fi it just works. On mobile data only, Waypoint asks you to **turn off Mobile Data for a few seconds** (Control Center) while it connects. It connects by itself, then tells you to turn Mobile Data back on, and the spoof keeps running. Turn on LocalDevVPN *before* turning data off.
-- **Teleport:** tap the map or search (you can also paste coordinates like `17.385, 78.4867`) → **Teleport**.
-- **Stop** returns you to your real location.
-- **Routes:** Routes tab → choose Walk / Run / Cycle / Drive and speed → Find route → Start. Pause, resume, or repeat.
-- **Draw:** Routes → Draw a path → tap points on the map → Use path.
-- **Joystick:** Joystick tab, then drag the stick. Turn on **Auto-walk** to keep moving after you let go; **Stop walking** ends it.
-- **Walk / Cycle / Drive there:** drop a pin, then tap **Walk there**, **Cycle there** or **Drive there**. You travel along real roads, hands-free. Starts from your spoofed spot, or from your real location if you haven't teleported yet.
-- **Lock:** tap 🔓 on the live card. Your spot can't be moved until you tap it again (or Stop). If the connection drops, opening Waypoint puts it back.
-- **Places:** star a pin to save it. Tap a saved place to teleport straight there.
-- **Settings:** speed, natural GPS drift, light/dark theme, pairing, tunnel.
+- **LocalDevVPN must be on.** If it's off, a yellow "LocalDevVPN is off · Turn on" bar appears under the search bar.
+- **The dot in the search bar** shows the state: grey = real location, green = spoofing, teal = locked, yellow = connecting, red = connection lost.
+- **Teleport:** tap the map (or search / paste coordinates) → **Teleport here**.
+- **Saved places:** tap ☆ on a pin to save it with a name. It appears as a chip on the home card; tap the chip to teleport.
+- **Walk there / Drive there:** on a pin, tap one and you travel there along roads. Pause anytime.
+- **Lock:** while spoofing, tap 🔓. Nothing can move you until you tap it again.
+- **Stop & return to real location** ends everything.
+- **Places** (home card) for all saved and recent places. **Route** for From → To routes, drawing a path, and GPX.
+- **⚙️ Settings** (in the search bar): pairing, speed, drift, theme.
+- **No Wi-Fi?** Waypoint asks you to turn off Mobile Data for a few seconds while it connects, then says when to turn it back on.
 
 ## If something goes wrong
 
