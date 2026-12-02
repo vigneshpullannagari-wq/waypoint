@@ -13,7 +13,7 @@ Based on [Locus](https://github.com/ChrisMack32/Locus) by ChrisMack32 (MIT licen
 - **Routes** on real roads (walk / run / cycle / drive), with distance and time, a progress bar, pause/resume, and repeat
 - **Draw your own path**, or import / share GPX files
 - **Joystick** with an adjustable speed, plus **Auto-walk**: let go and it keeps walking that way until you tap Stop walking
-- **Walk / Drive here**: drop a pin and travel there along real roads, hands-free
+- **Walk there / Cycle there / Drive there**: drop a pin and travel there along real roads, hands-free, from your spoofed or real location
 - **Lock**: freeze your location so nothing moves it; if the connection drops, it's put back when you open the app
 - **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects, then back on
 - **Name places** when you save them, rename them later, and save recent spots

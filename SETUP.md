@@ -78,7 +78,7 @@ Done. The pairing is saved on the phone.
 - **Routes:** Routes tab → choose Walk / Run / Cycle / Drive and speed → Find route → Start. Pause, resume, or repeat.
 - **Draw:** Routes → Draw a path → tap points on the map → Use path.
 - **Joystick:** Joystick tab, then drag the stick. Turn on **Auto-walk** to keep moving after you let go; **Stop walking** ends it.
-- **Walk / Drive here:** while spoofing, drop a pin, then tap **Walk here** (the button follows your travel mode). No joystick needed.
+- **Walk / Cycle / Drive there:** drop a pin, then tap **Walk there**, **Cycle there** or **Drive there**. You travel along real roads, hands-free. Starts from your spoofed spot, or from your real location if you haven't teleported yet.
 - **Lock:** tap 🔓 on the live card. Your spot can't be moved until you tap it again (or Stop). If the connection drops, opening Waypoint puts it back.
 - **Places:** star a pin to save it. Tap a saved place to teleport straight there.
 - **Settings:** speed, natural GPS drift, light/dark theme, pairing, tunnel.

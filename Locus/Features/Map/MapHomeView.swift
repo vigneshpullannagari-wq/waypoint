@@ -16,6 +16,7 @@ struct MapHomeView: View {
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var routeLoop = false
     @State private var isRouting = false
+    @State private var routingMode: TravelMode?
     @State private var drawnPath: [CLLocationCoordinate2D] = []
     @State private var drawMode = false
 
@@ -558,6 +559,14 @@ struct MapHomeView: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Or travel there from where you are")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                travelOptions(to: pin)
+            }
+            .disabled(session.isBusy)
         }
     }
 
@@ -704,17 +713,11 @@ struct MapHomeView: View {
                     .foregroundStyle(.secondary)
             } else {
                 if let pin = session.pin, !pinMatchesSimulated, !session.routeActive, !session.joystickActive {
-                    HStack(spacing: 10) {
-                        PrimaryButton(title: "Jump", systemImage: "location.north.fill") {
+                    VStack(spacing: 10) {
+                        PrimaryButton(title: "Jump to pin", systemImage: "location.north.fill") {
                             session.teleport(to: pin, name: pinPlaceName, pairing: pairing)
                         }
-                        SecondaryButton(
-                            title: isRouting ? "Finding road…" : travelTitle,
-                            systemImage: session.travelMode.icon
-                        ) {
-                            travelToPin(pin)
-                        }
-                        .disabled(isRouting)
+                        travelOptions(to: pin)
                     }
                     .disabled(session.isBusy)
                 }
@@ -724,32 +727,52 @@ struct MapHomeView: View {
         }
     }
 
-    private var travelTitle: String {
-        switch session.travelMode {
-        case .walk: return "Walk here"
-        case .run: return "Run here"
-        case .cycle: return "Cycle here"
-        case .drive: return "Drive here"
+    /// Walk there / Cycle there / Drive there.
+    private func travelOptions(to pin: CLLocationCoordinate2D) -> some View {
+        HStack(spacing: 8) {
+            ForEach([TravelMode.walk, .cycle, .drive]) { mode in
+                TravelChoice(
+                    mode: mode,
+                    speedKmh: mode.baseSpeed * session.speedFactor * 3.6,
+                    isLoading: routingMode == mode
+                ) {
+                    travelToPin(pin, mode: mode)
+                }
+                .disabled(routingMode != nil)
+            }
         }
     }
 
-    /// Travel from the spoofed spot to the pin along real roads at the chosen speed,
-    /// hands-free. Falls back to a straight line if Apple Maps finds no road.
-    private func travelToPin(_ pin: CLLocationCoordinate2D) {
-        guard let start = session.simulated else { return }
-        isRouting = true
+    /// Travel to the pin along real roads, hands-free. Starts from the spoofed spot,
+    /// or from your real location if you're not spoofing yet. Falls back to a straight
+    /// line if Apple Maps finds no road.
+    private func travelToPin(_ pin: CLLocationCoordinate2D, mode: TravelMode) {
+        guard let start = session.simulated ?? session.realCoordinate else {
+            session.lastError = "Waypoint can’t see your real location yet. Allow Location access for Waypoint, or Teleport somewhere first."
+            return
+        }
+        guard SpoofSession.distance(start, pin) > 5 else {
+            showToast("You’re already there", icon: "checkmark")
+            return
+        }
+        session.travelMode = mode
+        routingMode = mode
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task {
             var path: [CLLocationCoordinate2D]
             do {
-                path = try await RouteBuilder.roadRoute(from: start, to: pin, mode: session.travelMode)
+                path = try await RouteBuilder.roadRoute(from: start, to: pin, mode: mode)
             } catch {
                 path = RouteBuilder.sample(coordinates: [start, pin], every: 10)
                 showToast("No road found, going straight", icon: "arrow.up.right")
             }
+            if let first = path.first, SpoofSession.distance(first, start) > 3 {
+                path.insert(start, at: 0)
+            }
             if let last = path.last, SpoofSession.distance(last, pin) > 3 {
                 path.append(pin)
             }
-            isRouting = false
+            routingMode = nil
             routeCoords = path
             session.followRoute(path, loop: false, pairing: pairing)
         }
@@ -1129,6 +1152,54 @@ struct PrimaryButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct TravelChoice: View {
+    var mode: TravelMode
+    var speedKmh: Double
+    var isLoading: Bool
+    var action: () -> Void
+    @Environment(\.isEnabled) var isEnabled
+
+    private var title: String {
+        switch mode {
+        case .walk: return "Walk there"
+        case .run: return "Run there"
+        case .cycle: return "Cycle there"
+        case .drive: return "Drive there"
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                if isLoading {
+                    ProgressView()
+                        .frame(height: 22)
+                } else {
+                    Image(systemName: mode.icon)
+                        .font(.body.weight(.semibold))
+                        .frame(height: 22)
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(String(format: "%.0f km/h", speedKmh))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Color.primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.08)))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled || isLoading ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 
