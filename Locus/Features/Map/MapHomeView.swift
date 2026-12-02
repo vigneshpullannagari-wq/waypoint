@@ -17,6 +17,8 @@ struct MapHomeView: View {
     // Routes
     @State private var routeStart: CLLocationCoordinate2D?
     @State private var routeEnd: CLLocationCoordinate2D?
+    @State private var routeStartName: String?
+    @State private var routeEndName: String?
     @State private var routeCoords: [CLLocationCoordinate2D] = []
     @State private var routeLoop = false
     @State private var isRouting = false
@@ -40,6 +42,19 @@ struct MapHomeView: View {
     @State private var saveName = ""
     @State private var toast: String?
     @State private var toastIcon = "checkmark"
+    @State private var pendingTeleport: PendingTeleport?
+    @AppStorage("waypoint.confirmTeleport") private var confirmTeleport = true
+
+    private struct PendingTeleport: Equatable {
+        var coordinate: CLLocationCoordinate2D
+        var name: String?
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.coordinate.latitude == b.coordinate.latitude
+                && a.coordinate.longitude == b.coordinate.longitude
+                && a.name == b.name
+        }
+    }
 
     private let cardShape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
@@ -179,10 +194,17 @@ struct MapHomeView: View {
             SettingsView()
         }
         .sheet(isPresented: $showPlaces) {
-            PlacesView(onShowOnMap: { place in
-                showPlaces = false
-                choose(place.coordinate, name: place.name)
-            })
+            PlacesView(
+                onShowOnMap: { place in
+                    showPlaces = false
+                    choose(place.coordinate, name: place.name)
+                },
+                onPick: { place in
+                    showPlaces = false
+                    // Let the sheet finish closing before the alert appears.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { pick(place) }
+                }
+            )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -190,6 +212,8 @@ struct MapHomeView: View {
             RoutePlannerSheet(
                 start: $routeStart,
                 end: $routeEnd,
+                startName: $routeStartName,
+                endName: $routeEndName,
                 isRouting: $isRouting,
                 loop: $routeLoop,
                 routeCoords: routeCoords,
@@ -207,8 +231,6 @@ struct MapHomeView: View {
                 },
                 onClear: {
                     routeCoords.removeAll()
-                    routeStart = nil
-                    routeEnd = nil
                 }
             )
             .presentationDetents([.medium, .large])
@@ -224,6 +246,26 @@ struct MapHomeView: View {
             Button("Save") { confirmSave() }
         } message: {
             Text("It’ll show up on the home card and in Places.")
+        }
+        .alert(
+            "Teleport to \(pendingTeleport?.name ?? "this spot")?",
+            isPresented: Binding(
+                get: { pendingTeleport != nil },
+                set: { if !$0 { pendingTeleport = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) { pendingTeleport = nil }
+            Button("Teleport") {
+                if let target = pendingTeleport {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    session.teleport(to: target.coordinate, name: target.name, pairing: pairing)
+                }
+                pendingTeleport = nil
+            }
+        } message: {
+            if let target = pendingTeleport {
+                Text("Your iPhone’s location will change to \(Format.coordinate(target.coordinate)).")
+            }
         }
     }
 
@@ -305,17 +347,11 @@ struct MapHomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close search")
             } else {
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
+                Image(systemName: "magnifyingglass")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 30, height: 30)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.leading, 16)
@@ -401,11 +437,20 @@ struct MapHomeView: View {
     // MARK: - Bottom card
 
     private var bottomCard: some View {
-        cardContent
-            .padding(.horizontal, 18)
-            .padding(.top, 18)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            cardContent
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if cardState != .drawing && cardState != .waitingForData {
+                Divider().opacity(0.5)
+                tabBar
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+            }
+        }
             .locusGlass(.regular, in: cardShape)
             .contentShape(cardShape)
             .padding(.horizontal, 10)
@@ -438,19 +483,28 @@ struct MapHomeView: View {
 
     private var homeCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Where to?")
                     .font(.title2.weight(.bold))
-                Text("Tap the map, search, or pick a saved place.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                    Text(tunnel.connected ? "Using your real location · ready" : "Using your real location · turn on LocalDevVPN")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
-            savedChips(emptyHint: "Saved places show up here.")
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(title: "Saved", actionTitle: session.favorites.isEmpty ? nil : "See all") { showPlaces = true }
+                savedChips(emptyHint: "Drop a pin and tap ☆ to save places here.")
+            }
 
-            HStack(spacing: 10) {
-                GhostButton(title: "Places", systemImage: "star") { showPlaces = true }
-                GhostButton(title: "Route", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { showRouteSheet = true }
+            if !session.recents.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(title: "Recent", actionTitle: "See all") { showPlaces = true }
+                    recentChips
+                }
             }
         }
     }
@@ -474,8 +528,7 @@ struct MapHomeView: View {
                     ForEach(session.favorites) { place in
                         PlaceChip(place: place) {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            session.teleport(to: place.coordinate, name: place.name, pairing: pairing)
-                            focus(on: place.coordinate)
+                            pick(place)
                         }
                         .contextMenu {
                             Button {
@@ -494,6 +547,53 @@ struct MapHomeView: View {
                 .padding(.vertical, 2)
             }
             .scrollClipDisabled()
+        }
+    }
+
+    private var recentChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(session.recents.prefix(6)) { place in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        pick(place)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(place.name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 1)
+        }
+        .scrollClipDisabled()
+    }
+
+    /// A place was picked from a list: show it on the map as the pin, then ask.
+    private func pick(_ place: SavedPlace) {
+        choose(place.coordinate, name: place.name)
+        guard !session.isLocked else { return }
+        requestTeleport(place.coordinate, name: place.name)
+    }
+
+    /// Teleport, asking first unless turned off in Settings.
+    private func requestTeleport(_ coordinate: CLLocationCoordinate2D, name: String?) {
+        if confirmTeleport {
+            pendingTeleport = PendingTeleport(coordinate: coordinate, name: name)
+        } else {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            session.teleport(to: coordinate, name: name, pairing: pairing)
         }
     }
 
@@ -527,8 +627,7 @@ struct MapHomeView: View {
             }
 
             PrimaryButton(title: session.isBusy ? "Connecting…" : "Teleport here", systemImage: "location.north.fill") {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                session.teleport(to: pin, name: pinPlaceName, pairing: pairing)
+                requestTeleport(pin, name: pinPlaceName)
             }
             .disabled(session.isBusy)
 
@@ -655,7 +754,7 @@ struct MapHomeView: View {
                         .lineLimit(1)
                     HStack(spacing: 10) {
                         CompactAction(title: "Jump", systemImage: "location.north.fill", prominent: true) {
-                            session.teleport(to: pin, name: pinPlaceName, pairing: pairing)
+                            requestTeleport(pin, name: pinPlaceName)
                         }
                         ForEach(TravelMode.allCases) { mode in
                             CompactAction(
@@ -754,6 +853,31 @@ struct MapHomeView: View {
                 }
                 .disabled(drawnPath.count < 2)
             }
+        }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            BarTab(title: "Places", systemName: "star.fill") { showPlaces = true }
+            BarTab(title: "Route", systemName: "point.topleft.down.to.point.bottomright.curvepath") { showRouteSheet = true }
+            Menu {
+                Section("Speed · walk \(Int((TravelMode.walk.baseSpeed * session.speedFactor * 3.6).rounded())) km/h, drive \(Int((TravelMode.drive.baseSpeed * session.speedFactor * 3.6).rounded())) km/h") {
+                    ForEach(SpeedPreset.allCases) { preset in
+                        Button {
+                            session.speedFactor = preset.factor
+                        } label: {
+                            if abs(session.speedFactor - preset.factor) < 0.01 {
+                                Label(preset.title, systemImage: "checkmark")
+                            } else {
+                                Text(preset.title)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                BarTabLabel(title: "Speed", systemName: "speedometer", active: abs(session.speedFactor - 1) > 0.01)
+            }
+            BarTab(title: "Settings", systemName: "gearshape.fill") { showSettings = true }
         }
     }
 
@@ -954,13 +1078,16 @@ struct MapHomeView: View {
     }
 
     private func buildRoadRoute() {
-        guard let start = routeStart ?? session.simulated ?? session.realCoordinate,
-              let end = routeEnd ?? session.pin else {
-            session.lastError = "Drop a pin on the map for where the route should end."
+        guard let start = routeStart ?? session.simulated ?? session.realCoordinate else {
+            session.lastError = "Waypoint can’t see your current location yet. Type a From place instead."
+            return
+        }
+        guard let end = routeEnd ?? session.pin else {
+            session.lastError = "Type where you want to go in the To box."
             return
         }
         guard SpoofSession.distance(start, end) > 5 else {
-            session.lastError = "Start and end are the same spot. Drop the pin somewhere else."
+            session.lastError = "From and To are the same place."
             return
         }
         isRouting = true
@@ -982,6 +1109,8 @@ struct MapHomeView: View {
         }
         showRouteSheet = false
         session.followRoute(path, loop: routeLoop, pairing: pairing)
+        if let routeEndName, !routeCoords.isEmpty { session.simulatedLabel = "To \(routeEndName)" }
+        if let first = path.first { focus(on: first) }
     }
 
     private func importGPX(_ url: URL) {

@@ -1,10 +1,14 @@
 import CoreLocation
+import MapKit
 import SwiftUI
 
-/// From → To, Walk or Drive, Start. Extras (draw, GPX, repeat) tucked below.
+/// Type a From and a To (or pick current location / saved / pin), choose Walk or
+/// Drive, Start. Extras (draw, GPX, repeat) tucked below.
 struct RoutePlannerSheet: View {
     @Binding var start: CLLocationCoordinate2D?
     @Binding var end: CLLocationCoordinate2D?
+    @Binding var startName: String?
+    @Binding var endName: String?
     @Binding var isRouting: Bool
     @Binding var loop: Bool
     var routeCoords: [CLLocationCoordinate2D]
@@ -13,10 +17,20 @@ struct RoutePlannerSheet: View {
     var onImportGPX: () -> Void
     var onExportGPX: () -> Void
     var onDraw: () -> Void
+    /// Clears the drawn route line (not From / To).
     var onClear: () -> Void
 
     @EnvironmentObject var session: SpoofSession
     @Environment(\.dismiss) var dismiss
+
+    private enum Field { case from, to }
+
+    @StateObject private var fromSearch = PlaceSearchCompleter()
+    @StateObject private var toSearch = PlaceSearchCompleter()
+    @State private var fromText = ""
+    @State private var toText = ""
+    @State private var resolving = false
+    @FocusState private var focus: Field?
 
     private var hasRoute: Bool { routeCoords.count > 1 }
 
@@ -28,15 +42,8 @@ struct RoutePlannerSheet: View {
         max(0.1, session.travelMode.baseSpeed * session.speedFactor)
     }
 
-    private var fromText: String {
-        if let start { return Format.coordinate(start) }
-        return session.isSpoofing ? "Where you are now (spoofed)" : "Your real location"
-    }
-
-    private var toText: String {
-        if let end { return Format.coordinate(end) }
-        if let pin = session.pin { return "Dropped pin · \(Format.coordinate(pin))" }
-        return "Drop a pin on the map first"
+    private var fromPlaceholder: String {
+        session.isSpoofing ? "Where you are now (spoofed)" : "Your current location"
     }
 
     var body: some View {
@@ -44,21 +51,28 @@ struct RoutePlannerSheet: View {
             ScrollView {
                 VStack(spacing: 16) {
                     endpointsCard
-                    modePicker
-                    if hasRoute {
-                        summaryCard
+
+                    if let field = focus {
+                        suggestions(for: field)
                     } else {
-                        PrimaryButton(title: isRouting ? "Finding a route…" : "Find route", systemImage: "arrow.triangle.turn.up.right.diamond.fill") {
-                            onBuild()
+                        modePicker
+                        if hasRoute {
+                            summaryCard
+                        } else {
+                            PrimaryButton(title: isRouting || resolving ? "Finding a route…" : "Find route", systemImage: "arrow.triangle.turn.up.right.diamond.fill") {
+                                onBuild()
+                            }
+                            .disabled(isRouting || resolving || end == nil)
                         }
-                        .disabled(isRouting || (end == nil && session.pin == nil))
+                        extrasCard
                     }
-                    extrasCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
+                .animation(.easeInOut(duration: 0.2), value: focus)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Route")
             .navigationBarTitleDisplayMode(.inline)
@@ -67,10 +81,24 @@ struct RoutePlannerSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .onAppear {
+                if end == nil, let pin = session.pin, pinIsNew(pin) {
+                    end = pin
+                    endName = "Dropped pin"
+                }
+                fromText = startName ?? start.map(Format.coordinate) ?? ""
+                toText = endName ?? end.map(Format.coordinate) ?? ""
+                if end == nil { focus = .to }
+            }
         }
     }
 
-    // From / To
+    private func pinIsNew(_ pin: CLLocationCoordinate2D) -> Bool {
+        guard let sim = session.simulated else { return true }
+        return SpoofSession.distance(pin, sim) > 3
+    }
+
+    // MARK: From / To fields
 
     private var endpointsCard: some View {
         HStack(spacing: 12) {
@@ -86,52 +114,198 @@ struct RoutePlannerSheet: View {
             .frame(width: 14)
 
             VStack(spacing: 0) {
-                endpointRow(label: "From", value: fromText, actionTitle: fromActionTitle) {
-                    if start == nil { start = session.pin } else { start = nil }
-                }
-                Divider().padding(.vertical, 10)
-                endpointRow(label: "To", value: toText, actionTitle: end == nil ? nil : "Reset") {
-                    end = nil
-                }
+                field(.from, text: $fromText, placeholder: fromPlaceholder)
+                Divider().padding(.vertical, 8)
+                field(.to, text: $toText, placeholder: "Search a place or address")
             }
+
+            Button(action: swap) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Swap From and To")
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
-    private var fromActionTitle: String? {
-        if start != nil { return "Reset" }
-        return session.pin != nil ? "Use pin" : nil
-    }
-
-    private func endpointRow(label: String, value: String, actionTitle: String?, onAction: @escaping () -> Void) -> some View {
-        HStack {
+    private func field(_ which: Field, text: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label)
+                Text(which == .from ? "From" : "To")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text(value)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
+                TextField(placeholder, text: text)
+                    .font(.body.weight(.medium))
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($focus, equals: which)
+                    .onChange(of: text.wrappedValue) { _, value in
+                        guard focus == which else { return }
+                        let query = Format.parseCoordinate(value) == nil ? value : ""
+                        if which == .from { fromSearch.query = query } else { toSearch.query = query }
+                    }
+                    .onSubmit { submit(which) }
             }
-            Spacer(minLength: 8)
-            if let actionTitle {
-                Button(actionTitle, action: onAction)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderless)
+            if focus == which && !text.wrappedValue.isEmpty {
+                Button {
+                    text.wrappedValue = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    // Walk / Drive
+    // MARK: Suggestions
+
+    private func suggestions(for which: Field) -> some View {
+        let typed = (which == .from ? fromText : toText).trimmingCharacters(in: .whitespaces)
+        let completions = Array((which == .from ? fromSearch : toSearch).results.prefix(6))
+        let matches = typed.isEmpty
+            ? session.favorites
+            : session.favorites.filter { $0.name.localizedCaseInsensitiveContains(typed) }
+        let saved = Array(matches.prefix(4))
+        let coordinate = Format.parseCoordinate(typed)
+
+        return VStack(spacing: 0) {
+            if let coordinate {
+                ResultRow(icon: "scope", tint: LocusTheme.accent, title: "Use these coordinates", subtitle: Format.coordinate(coordinate)) {
+                    set(which, coordinate: coordinate, name: Format.coordinate(coordinate))
+                }
+            }
+            if which == .from {
+                ResultRow(icon: "location.fill", tint: LocusTheme.accent, title: fromPlaceholder, subtitle: "Start from here") {
+                    useCurrentLocationAsStart()
+                }
+            }
+            if let pin = session.pin, pinIsNew(pin) {
+                ResultRow(icon: "mappin", tint: LocusTheme.danger, title: "Dropped pin", subtitle: Format.coordinate(pin)) {
+                    set(which, coordinate: pin, name: "Dropped pin")
+                }
+            }
+            ForEach(saved) { place in
+                ResultRow(icon: PlaceStyle.icon(for: place.name), tint: PlaceStyle.tint(for: place.name), title: place.name, subtitle: "Saved") {
+                    set(which, coordinate: place.coordinate, name: place.name)
+                }
+            }
+            ForEach(completions, id: \.self) { item in
+                ResultRow(icon: "magnifyingglass", tint: .secondary, title: item.title, subtitle: item.subtitle.isEmpty ? nil : item.subtitle) {
+                    resolve(item, for: which)
+                }
+            }
+            if resolving {
+                ProgressView().padding(12)
+            }
+        }
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private func useCurrentLocationAsStart() {
+        onClear()
+        start = nil
+        startName = nil
+        fromText = ""
+        fromSearch.query = ""
+        focus = end == nil ? .to : nil
+        autoBuild()
+    }
+
+    private func set(_ which: Field, coordinate: CLLocationCoordinate2D, name: String) {
+        onClear()  // old route line no longer matches
+        if which == .from {
+            start = coordinate
+            startName = name
+            fromText = name
+            fromSearch.query = ""
+        } else {
+            end = coordinate
+            endName = name
+            toText = name
+            toSearch.query = ""
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+        // Move on to the next empty field, or find the route.
+        if which == .from && end == nil {
+            focus = .to
+        } else {
+            focus = nil
+            autoBuild()
+        }
+    }
+
+    private func resolve(_ item: MKLocalSearchCompletion, for which: Field) {
+        resolving = true
+        Task {
+            let request = MKLocalSearch.Request(completion: item)
+            let response = try? await MKLocalSearch(request: request).start()
+            resolving = false
+            guard let mapItem = response?.mapItems.first else {
+                session.lastError = "Couldn’t find that place. Check your internet connection."
+                return
+            }
+            set(which, coordinate: mapItem.placemark.coordinate, name: mapItem.name ?? item.title)
+        }
+    }
+
+    private func submit(_ which: Field) {
+        let typed = which == .from ? fromText : toText
+        if let coordinate = Format.parseCoordinate(typed) {
+            set(which, coordinate: coordinate, name: Format.coordinate(coordinate))
+        } else if let first = (which == .from ? fromSearch : toSearch).results.first {
+            resolve(first, for: which)
+        } else if which == .from && typed.isEmpty {
+            useCurrentLocationAsStart()
+        }
+    }
+
+    private func swap() {
+        guard let oldEnd = end else { return }
+        let oldStart = start
+        let oldStartName = startName
+        let oldEndName = endName
+        onClear()
+        start = oldEnd
+        startName = oldEndName
+        end = oldStart
+        endName = oldStart == nil ? nil : oldStartName
+        fromText = startName ?? ""
+        toText = endName ?? ""
+        UISelectionFeedbackGenerator().selectionChanged()
+        if end == nil {
+            focus = .to
+        } else {
+            autoBuild()
+        }
+    }
+
+    private func autoBuild() {
+        guard end != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onBuild() }
+    }
+
+    // MARK: Walk / Drive
 
     private var modePicker: some View {
         HStack(spacing: 10) {
             ForEach(TravelMode.allCases) { mode in
                 let selected = session.travelMode == mode
                 Button {
+                    guard session.travelMode != mode else { return }
                     session.travelMode = mode
                     UISelectionFeedbackGenerator().selectionChanged()
+                    if end != nil {
+                        onClear()  // roads differ for walking vs driving
+                        autoBuild()
+                    }
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: mode.icon)
@@ -157,7 +331,7 @@ struct RoutePlannerSheet: View {
         }
     }
 
-    // Route found
+    // MARK: Route found
 
     private var summaryCard: some View {
         VStack(spacing: 14) {
@@ -168,14 +342,12 @@ struct RoutePlannerSheet: View {
                     .font(.headline)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(role: .destructive, action: onClear) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear route")
             }
+            Text("\(startName ?? "Current location") → \(endName ?? "Destination")")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(2)
 
             Toggle(isOn: $loop) {
                 Label("Repeat back and forth", systemImage: "repeat")
@@ -189,7 +361,7 @@ struct RoutePlannerSheet: View {
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
-    // Draw / GPX
+    // MARK: Draw / GPX
 
     private var extrasCard: some View {
         VStack(spacing: 0) {

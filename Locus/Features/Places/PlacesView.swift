@@ -3,9 +3,10 @@ import SwiftUI
 /// Saved + recent places. Tap to teleport, long-press for more.
 struct PlacesView: View {
     var onShowOnMap: (SavedPlace) -> Void
+    /// Tapped a place: the map shows it and asks before teleporting.
+    var onPick: (SavedPlace) -> Void
 
     @EnvironmentObject private var session: SpoofSession
-    @EnvironmentObject private var pairing: PairingStore
     @Environment(\.dismiss) private var dismiss
 
     private enum Tab: String, CaseIterable, Identifiable {
@@ -107,7 +108,7 @@ struct PlacesView: View {
                         go(place)
                     }
                     .contextMenu {
-                        Button { go(place) } label: { Label("Teleport", systemImage: "location.north.fill") }
+                        Button { go(place) } label: { Label("Teleport…", systemImage: "location.north.fill") }
                         Button { onShowOnMap(place) } label: { Label("Show on map", systemImage: "map") }
                         Button { startRename(place) } label: { Label("Rename", systemImage: "pencil") }
                         Button(role: .destructive) { session.removeFavorite(place) } label: { Label("Delete", systemImage: "trash") }
@@ -119,7 +120,7 @@ struct PlacesView: View {
                     }
                 }
             } footer: {
-                Text("Tap to teleport. Hold for more options.")
+                Text("Tap a place to see it and confirm the teleport. Hold for more options.")
             }
         }
     }
@@ -141,7 +142,7 @@ struct PlacesView: View {
                         go(place)
                     }
                     .contextMenu {
-                        Button { go(place) } label: { Label("Teleport", systemImage: "location.north.fill") }
+                        Button { go(place) } label: { Label("Teleport…", systemImage: "location.north.fill") }
                         Button { onShowOnMap(place) } label: { Label("Show on map", systemImage: "map") }
                         Button { startSave(place) } label: { Label("Save with a name", systemImage: "star") }
                         Button(role: .destructive) { session.removeRecent(place) } label: { Label("Remove", systemImage: "trash") }
@@ -164,8 +165,8 @@ struct PlacesView: View {
 
     private func go(_ place: SavedPlace) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        session.teleport(to: place.coordinate, name: place.name, pairing: pairing)
         dismiss()
+        onPick(place)
     }
 
     private func startRename(_ place: SavedPlace) {

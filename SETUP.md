@@ -74,12 +74,13 @@ Done. The pairing is saved on the phone.
 - **LocalDevVPN must be on.** If it's off, a yellow "LocalDevVPN is off · Turn on" bar appears under the search bar.
 - **The dot in the search bar** shows the state: grey = real location, green = spoofing, teal = locked, yellow = connecting, red = connection lost.
 - **Teleport:** tap the map (or search / paste coordinates) → **Teleport here**.
-- **Saved places:** tap ☆ on a pin to save it with a name. It appears as a chip on the home card; tap the chip to teleport.
+- **Saved places:** tap ☆ on a pin to save it with a name. It appears as a chip on the home card; tap it, then confirm.
 - **Walk there / Drive there:** on a pin, tap one and you travel there along roads. Pause anytime.
 - **Lock:** while spoofing, tap 🔓. Nothing can move you until you tap it again.
 - **Stop & return to real location** ends everything.
-- **Places** (home card) for all saved and recent places. **Route** for From → To routes, drawing a path, and GPX.
-- **⚙️ Settings** (in the search bar): pairing, speed, drift, theme.
+- **Tabs** at the bottom: **Places** (saved + recent), **Route**, **Speed**, **Settings**.
+- **Route:** type a place or address in **From** and **To** (or pick current location, a saved place, or the dropped pin). The route is found automatically; tap **Start**.
+- **Asking first:** tapping a saved place shows it on the map and asks "Teleport to …?" before moving you. Turn this off in Settings → Ask before teleporting.
 - **No Wi-Fi?** Waypoint asks you to turn off Mobile Data for a few seconds while it connects, then says when to turn it back on.
 
 ## If something goes wrong

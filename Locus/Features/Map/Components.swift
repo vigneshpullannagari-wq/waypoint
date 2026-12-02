@@ -323,3 +323,84 @@ struct StepLine: View {
         }
     }
 }
+
+// MARK: - Home card bits
+
+struct SectionLabel: View {
+    var title: String
+    var actionTitle: String?
+    var action: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title.uppercased())
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+                .tracking(0.5)
+            Spacer()
+            if let actionTitle {
+                Button(actionTitle, action: action)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(LocusTheme.accent)
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: - Tab bar
+
+struct BarTabLabel: View {
+    var title: String
+    var systemName: String
+    var active: Bool = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: systemName)
+                .font(.body.weight(.semibold))
+                .frame(height: 22)
+            Text(title)
+                .font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(active ? LocusTheme.accent : Color.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+struct BarTab: View {
+    var title: String
+    var systemName: String
+    var active: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            BarTabLabel(title: title, systemName: systemName, active: active)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+enum SpeedPreset: Double, CaseIterable, Identifiable {
+    case slow = 0.5
+    case normal = 1.0
+    case fast = 1.5
+    case faster = 2.0
+    case fastest = 3.0
+
+    var id: Double { rawValue }
+    var factor: Double { rawValue }
+
+    var title: String {
+        switch self {
+        case .slow: return "Slow (½×)"
+        case .normal: return "Normal (1×)"
+        case .fast: return "Fast (1.5×)"
+        case .faster: return "Faster (2×)"
+        case .fastest: return "Fastest (3×)"
+        }
+    }
+}

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var tunnelIP = TunnelConfig.targetIP
     @State private var localDevVPNInstalled = LocalDevVPN.isInstalled
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system.rawValue
+    @AppStorage("waypoint.confirmTeleport") private var confirmTeleport = true
     @Environment(\.scenePhase) private var scenePhase
 
     private var supportsOnDevicePairing: Bool {
@@ -109,6 +110,8 @@ struct SettingsView: View {
                         Slider(value: $session.speedFactor, in: 0.5...3, step: 0.25)
                             .tint(LocusTheme.accent)
                     }
+                    Toggle("Ask before teleporting", isOn: $confirmTeleport)
+                        .tint(LocusTheme.accent)
                     Toggle("Natural GPS drift", isOn: $session.naturalDrift)
                         .tint(LocusTheme.accent)
                 } header: {
