@@ -22,6 +22,112 @@ enum RouteBuilder {
         return sample(polyline: route.polyline, every: 12)
     }
 
+    /// What `smartRoute` ended up doing.
+    enum RouteKind {
+        case roads              // a normal road route
+        case joinedNearestRoad  // an end wasn't routable; joined the nearest road, short walk to/from it
+        case straightLine       // no road within ~2 km: straight line
+    }
+
+    struct SmartRoute {
+        var points: [CLLocationCoordinate2D]
+        var kind: RouteKind
+    }
+
+    /// Road route that copes with ends that aren't on the road network (inside a campus,
+    /// a field, by water): searches outward in rings for the nearest point Apple Maps can
+    /// route to, follows the roads, and walks the last short bit straight to the exact spot.
+    /// Only goes fully straight if there's no road within about 2 km.
+    static func smartRoute(
+        from start: CLLocationCoordinate2D,
+        to end: CLLocationCoordinate2D,
+        mode: TravelMode
+    ) async -> SmartRoute {
+        if let road = try? await roadRoute(from: start, to: end, mode: mode) {
+            return SmartRoute(points: stitch(start, road, end), kind: .roads)
+        }
+        // 1) Destination off the network: find the nearest routable point around it.
+        for radius in snapRadii {
+            if let road = await bestRoute(from: [start], to: ring(around: end, radius: radius), mode: mode) {
+                return SmartRoute(points: stitch(start, road, end), kind: .joinedNearestRoad)
+            }
+        }
+        // 2) Start off the network.
+        for radius in snapRadii {
+            if let road = await bestRoute(from: ring(around: start, radius: radius), to: [end], mode: mode) {
+                return SmartRoute(points: stitch(start, road, end), kind: .joinedNearestRoad)
+            }
+        }
+        return SmartRoute(points: sample(coordinates: [start, end], every: 10), kind: .straightLine)
+    }
+
+    /// Kept small so a search stays well inside Apple's directions rate limit.
+    private static let snapRadii: [CLLocationDistance] = [150, 400, 900, 2000]
+
+    private static func ring(around c: CLLocationCoordinate2D, radius: CLLocationDistance) -> [CLLocationCoordinate2D] {
+        let count = 6
+        let twist = radius.truncatingRemainder(dividingBy: 60)   // stagger rings
+        return (0..<count).map { i in
+            let bearing = (Double(i) * 360 / Double(count) + twist) * .pi / 180
+            let dLat = radius * cos(bearing) / 111_320
+            let dLon = radius * sin(bearing) / (111_320 * max(0.2, cos(c.latitude * .pi / 180)))
+            return CLLocationCoordinate2D(latitude: c.latitude + dLat, longitude: c.longitude + dLon)
+        }
+    }
+
+    /// Tries every start × end pair at once and keeps the shortest road route found.
+    private static func bestRoute(
+        from starts: [CLLocationCoordinate2D],
+        to ends: [CLLocationCoordinate2D],
+        mode: TravelMode
+    ) async -> [CLLocationCoordinate2D]? {
+        await withTaskGroup(of: [CLLocationCoordinate2D]?.self) { group in
+            for a in starts {
+                for b in ends {
+                    group.addTask { try? await roadRoute(from: a, to: b, mode: mode) }
+                }
+            }
+            var best: [CLLocationCoordinate2D]?
+            var bestLength = CLLocationDistance.greatestFiniteMagnitude
+            for await result in group {
+                guard let result, result.count > 1 else { continue }
+                let length = pathLength(result)
+                if length < bestLength {
+                    best = result
+                    bestLength = length
+                }
+            }
+            return best
+        }
+    }
+
+    /// Road route plus short straight connectors from the exact start / to the exact end.
+    private static func stitch(
+        _ start: CLLocationCoordinate2D,
+        _ road: [CLLocationCoordinate2D],
+        _ end: CLLocationCoordinate2D
+    ) -> [CLLocationCoordinate2D] {
+        guard let first = road.first, let last = road.last else { return sample(coordinates: [start, end], every: 10) }
+        var points: [CLLocationCoordinate2D] = []
+        if distance(start, first) > 3 {
+            points += sample(coordinates: [start, first], every: 10).dropLast()
+        }
+        points += road
+        if distance(last, end) > 3 {
+            points += sample(coordinates: [last, end], every: 10).dropFirst()
+        }
+        return points
+    }
+
+    private static func pathLength(_ path: [CLLocationCoordinate2D]) -> CLLocationDistance {
+        zip(path, path.dropFirst()).reduce(0) { $0 + distance($1.0, $1.1) }
+    }
+
+    private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
+        CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
+    }
+
     static func sample(polyline: MKPolyline, every meters: CLLocationDistance) -> [CLLocationCoordinate2D] {
         var coords = [CLLocationCoordinate2D](repeating: .init(), count: polyline.pointCount)
         polyline.getCoordinates(&coords, range: NSRange(location: 0, length: polyline.pointCount))

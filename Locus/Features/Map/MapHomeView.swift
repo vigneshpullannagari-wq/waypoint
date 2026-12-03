@@ -1362,18 +1362,12 @@ struct MapHomeView: View {
         routingMode = mode
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task {
-            var path: [CLLocationCoordinate2D]
-            do {
-                path = try await RouteBuilder.roadRoute(from: start, to: pin, mode: mode)
-            } catch {
-                path = RouteBuilder.sample(coordinates: [start, pin], every: 10)
-                showToast("No road found, going straight", icon: "arrow.up.right")
-            }
-            if let first = path.first, SpoofSession.distance(first, start) > 3 {
-                path.insert(start, at: 0)
-            }
-            if let last = path.last, SpoofSession.distance(last, pin) > 3 {
-                path.append(pin)
+            let route = await RouteBuilder.smartRoute(from: start, to: pin, mode: mode)
+            let path = route.points
+            switch route.kind {
+            case .roads: break
+            case .joinedNearestRoad: showToast("Joined the nearest road", icon: "road.lanes")
+            case .straightLine: showToast("No roads nearby, going straight", icon: "arrow.up.right")
             }
             routingMode = nil
             routeCoords = path
@@ -1398,10 +1392,12 @@ struct MapHomeView: View {
         }
         isRouting = true
         Task {
-            do {
-                routeCoords = try await RouteBuilder.roadRoute(from: start, to: end, mode: session.travelMode)
-            } catch {
-                session.lastError = "No route found: \(error.localizedDescription)"
+            let route = await RouteBuilder.smartRoute(from: start, to: end, mode: session.travelMode)
+            routeCoords = route.points
+            switch route.kind {
+            case .roads: break
+            case .joinedNearestRoad: showToast("Joined the nearest road", icon: "road.lanes")
+            case .straightLine: showToast("No roads nearby, straight line", icon: "arrow.up.right")
             }
             isRouting = false
         }
