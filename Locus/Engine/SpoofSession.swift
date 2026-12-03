@@ -214,9 +214,13 @@ final class SpoofSession: ObservableObject {
         max(0.1, mode.baseSpeed * speedFactor * MotionModel.averageFraction(for: mode))
     }
 
-    /// Time left on the playing route, allowing for traffic.
+    /// Expected duration of the playing route (simulated with the traffic model at start).
+    private var routeExpectedSeconds: TimeInterval = 0
+
+    /// Time left on the playing route, allowing for traffic and fast roads.
     var routeSecondsLeft: TimeInterval {
-        routeRemainingMeters / averageSpeed(for: travelMode)
+        if routeExpectedSeconds > 0 { return routeExpectedSeconds * max(0, 1 - routeProgress) }
+        return routeRemainingMeters / averageSpeed(for: travelMode)
     }
 
     // MARK: - Teleport / stop
@@ -323,6 +327,16 @@ final class SpoofSession: ObservableObject {
         let myID = routeID
         let total = Self.length(of: coordinates)
         routeTotalMeters = total
+        routeExpectedSeconds = 0
+        let estimateMode = travelMode
+        let estimateBase = travelMode.baseSpeed * speedFactor
+        Task { [weak self] in
+            let seconds = await Task.detached(priority: .utility) {
+                MotionModel.estimateDuration(of: RoutePath(coordinates), mode: estimateMode, base: estimateBase)
+            }.value
+            guard let self, self.routeID == myID else { return }
+            self.routeExpectedSeconds = seconds
+        }
         routeProgress = 0
         routePaused = false
         routeActive = true
@@ -360,7 +374,12 @@ final class SpoofSession: ObservableObject {
                     }
 
                     let base = self.travelMode.baseSpeed * self.speedFactor
-                    let speed = model.step(dt: dt, base: base, turnDegrees: path.turnAhead(at: traveled))
+                    let speed = model.step(
+                        dt: dt,
+                        base: base,
+                        turnDegrees: path.turnAhead(at: traveled, lookahead: model.lookahead),
+                        straightAhead: self.travelMode == .drive ? path.straightAhead(at: traveled) : 0
+                    )
                     if self.routeID == myID {
                         self.liveSpeedKmh = speed * 3.6
                         self.motionLabel = model.label

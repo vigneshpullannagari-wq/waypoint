@@ -858,7 +858,7 @@ struct MapHomeView: View {
     /// Green when moving freely, amber in slow traffic / turns, red when stuck or stopped.
     private var trafficColor: Color {
         switch session.motionLabel {
-        case "Moving with traffic", "Walking": return LocusTheme.statusGood
+        case "Moving with traffic", "Open road", "Walking": return LocusTheme.statusGood
         case "Stuck in traffic", "Waiting at a signal", "Waiting to cross": return LocusTheme.statusBad
         case nil, "Paused": return .secondary
         default: return LocusTheme.statusWarn

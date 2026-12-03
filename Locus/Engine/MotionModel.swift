@@ -10,10 +10,13 @@ import Foundation
 struct MotionModel {
     enum Phase: Equatable {
         // Driving
-        case cruising, slowTraffic, jam, signal
+        case cruising, openRoad, slowTraffic, jam, signal
         // Walking
         case walking, crowded, crossing
     }
+
+    /// Hard ceiling for driving, whatever the speed setting: 120 km/h.
+    static let maxDriveSpeed: Double = 120 / 3.6
 
     let mode: TravelMode
     private(set) var phase: Phase
@@ -27,11 +30,36 @@ struct MotionModel {
     private var stopGoLeft: TimeInterval = 0
     private var stopGoMoving = true
     private var clock: Double = Double.random(in: 0...100)
+    /// Metres of straight road ahead, updated every step.
+    private var straightAhead: Double = 0
 
     init(mode: TravelMode) {
         self.mode = mode
         self.phase = mode == .drive ? .cruising : .walking
         startPhase(phase)
+    }
+
+    /// Expected travel time for a path: runs the model a few times quickly and averages.
+    static func estimateDuration(of path: RoutePath, mode: TravelMode, base: Double, runs: Int = 5) -> TimeInterval {
+        guard path.length > 1 else { return 0 }
+        var total: TimeInterval = 0
+        for _ in 0..<max(1, runs) {
+            var model = MotionModel(mode: mode)
+            var traveled = 0.0, t = 0.0
+            let dt = 1.0
+            while traveled < path.length && t < 12 * 3600 {
+                let v = model.step(
+                    dt: dt,
+                    base: base,
+                    turnDegrees: path.turnAhead(at: traveled, lookahead: model.lookahead),
+                    straightAhead: mode == .drive ? path.straightAhead(at: traveled) : 0
+                )
+                traveled += v * dt
+                t += dt
+            }
+            total += t
+        }
+        return total / Double(max(1, runs))
     }
 
     /// Typical average speed as a fraction of the base speed, for time estimates.
@@ -43,6 +71,7 @@ struct MotionModel {
         if turning && speed > 0.5 { return mode == .drive ? "Turning" : "Walking" }
         switch phase {
         case .cruising: return "Moving with traffic"
+        case .openRoad: return "Open road"
         case .slowTraffic: return "Slow traffic"
         case .jam: return stopGoMoving ? "Stop-and-go traffic" : "Stuck in traffic"
         case .signal: return "Waiting at a signal"
@@ -55,11 +84,15 @@ struct MotionModel {
     /// Advance the model by `dt` seconds.
     /// - Parameters:
     ///   - base: the mode's base speed × the user's speed setting (m/s).
-    ///   - turnDegrees: how sharply the road bends just ahead (0 = straight).
+    ///   - turnDegrees: how sharply the road bends within braking distance (0 = straight).
+    ///   - straightAhead: metres of road ahead with no real turn.
     /// - Returns: the speed to use for this tick (m/s, may be 0).
-    mutating func step(dt: TimeInterval, base: Double, turnDegrees: Double) -> Double {
+    mutating func step(dt: TimeInterval, base: Double, turnDegrees: Double, straightAhead: Double = 0) -> Double {
         clock += dt
+        self.straightAhead = straightAhead
         phaseLeft -= dt
+        // Fast stretch ends when a turn is coming up.
+        if phase == .openRoad && straightAhead < 450 { phaseLeft = 0 }
         if phaseLeft <= 0 { startPhase(nextPhase()) }
 
         var target = base * fraction
@@ -95,9 +128,12 @@ struct MotionModel {
             let wobble = 1 + 0.05 * sin(clock * 0.31) + 0.03 * sin(clock * 1.7 + 1.3)
             target *= wobble
         }
+        if mode == .drive { target = min(target, Self.maxDriveSpeed) }
 
-        // Accelerate and brake like a real car / person.
-        let accel = mode == .drive ? Double.random(in: 1.2...2.0) : 0.8
+        // Accelerate and brake like a real car / person (cars pull harder at low speed).
+        let accel = mode == .drive
+            ? Double.random(in: 1.2...2.0) * (speed > 22 ? 0.45 : (speed > 14 ? 0.7 : 1))
+            : 0.8
         let brake = mode == .drive ? 3.2 : 1.6
         if speed < target {
             speed = min(target, speed + accel * dt)
@@ -108,6 +144,11 @@ struct MotionModel {
         return speed
     }
 
+    /// How far ahead to look for turns so there's room to brake from this speed.
+    var lookahead: Double {
+        max(35, speed * speed / (2 * 2.5) + 25)
+    }
+
     // MARK: - Phases
 
     private mutating func startPhase(_ next: Phase) {
@@ -116,6 +157,9 @@ struct MotionModel {
         case .cruising:
             fraction = Double.random(in: 0.7...1.2)       // ~34–58 km/h at normal speed
             phaseLeft = Double.random(in: 20...80)
+        case .openRoad:
+            fraction = Double.random(in: 1.45...2.5)      // ~70–120 km/h (capped at 120)
+            phaseLeft = Double.random(in: 40...200)
         case .slowTraffic:
             fraction = Double.random(in: 0.3...0.55)      // ~15–26 km/h
             phaseLeft = Double.random(in: 15...60)
@@ -143,10 +187,15 @@ struct MotionModel {
         let roll = Double.random(in: 0..<1)
         switch phase {
         case .cruising:
+            // Long straight road (highway / ORR / flyover): open up most of the time.
+            if straightAhead > 1200 && roll < 0.7 { return .openRoad }
             if roll < 0.45 { return .cruising }
             if roll < 0.70 { return .slowTraffic }
             if roll < 0.82 { return .jam }
             return .signal
+        case .openRoad:
+            if straightAhead > 1200 && roll < 0.65 { return .openRoad }
+            return roll < 0.85 ? .cruising : .slowTraffic
         case .slowTraffic:
             if roll < 0.45 { return .cruising }
             if roll < 0.65 { return .slowTraffic }
@@ -214,6 +263,23 @@ struct RoutePath {
             i += 1
         }
         return sharpest
+    }
+
+    /// Metres of road ahead before the next turn sharper than `threshold` degrees
+    /// (stops counting at `limit`).
+    func straightAhead(at meters: CLLocationDistance, threshold: Double = 30, limit: CLLocationDistance = 2000) -> CLLocationDistance {
+        guard points.count > 2 else { return max(0, length - meters) }
+        var i = segmentIndex(at: meters)
+        while i + 2 < points.count {
+            let ahead = cumulative[i + 1] - meters
+            if ahead >= limit { return limit }
+            var change = abs(Self.bearing(points[i + 1], points[i + 2]) - Self.bearing(points[i], points[i + 1]))
+                .truncatingRemainder(dividingBy: 360)
+            if change > 180 { change = 360 - change }
+            if change > threshold && cumulative[i + 2] - cumulative[i + 1] > 2 { return max(0, ahead) }
+            i += 1
+        }
+        return min(limit, max(0, length - meters))
     }
 
     private func segmentIndex(at meters: CLLocationDistance) -> Int {

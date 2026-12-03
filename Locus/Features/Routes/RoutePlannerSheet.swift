@@ -30,6 +30,8 @@ struct RoutePlannerSheet: View {
     @State private var fromText = ""
     @State private var toText = ""
     @State private var resolving = false
+    /// Trip time from the traffic model (open roads, jams, signals).
+    @State private var estimatedSeconds: TimeInterval?
     @FocusState private var focus: Field?
 
     private var hasRoute: Bool { routeCoords.count > 1 }
@@ -336,7 +338,7 @@ struct RoutePlannerSheet: View {
     private var summaryCard: some View {
         VStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(Format.duration(routeLength / metersPerSecond))
+                Text(Format.duration(estimatedSeconds ?? routeLength / metersPerSecond))
                     .font(.title.weight(.bold))
                 Text(Format.distance(routeLength))
                     .font(.headline)
@@ -359,6 +361,16 @@ struct RoutePlannerSheet: View {
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .task(id: "\(routeCoords.count)-\(Int(routeLength))-\(session.travelMode.rawValue)-\(session.speedFactor)") {
+            estimatedSeconds = nil
+            let path = RoutePath(routeCoords)
+            let mode = session.travelMode
+            let base = mode.baseSpeed * session.speedFactor
+            let seconds = await Task.detached(priority: .userInitiated) {
+                MotionModel.estimateDuration(of: path, mode: mode, base: base)
+            }.value
+            if !Task.isCancelled { estimatedSeconds = seconds }
+        }
     }
 
     // MARK: Draw / GPX
