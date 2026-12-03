@@ -76,12 +76,12 @@ Done. The pairing is saved on the phone.
 - **Teleport:** tap the map (or search / paste coordinates) → **Teleport here**.
 - **Saved places:** tap ☆ on a pin to save it with a name. It appears as a chip on the home card; tap it, then confirm.
 - **Walk there / Drive there:** on a pin, tap one and you travel there along roads. Pause anytime. Driving behaves like real traffic: up to 120 km/h on long straight roads (highways, ORR), and in the city it speeds up and slows down by itself, gets stuck in jams, waits at signals and brakes for turns, and shows the live speed and what's happening ("Slow traffic", "Waiting at a signal"…). Walking varies gently, with short waits to cross.
-- **Lock:** while spoofing, tap 🔓. Nothing can move you until you tap it again.
+- **Lock:** while spoofing, tap 🔓. Nothing else can move you until you tap it again (or Stop). Locking during a drive or walk keeps the trip going. If the connection drops, opening Waypoint puts you back at your last locked spot.
 - **Stop & return to real location** ends everything.
 - **The bottom card folds** into a slim bar to give the map more room. Tap it (or swipe up) to open; tap the handle (or swipe down) to fold. It opens by itself when you drop a pin.
 - **Tabs** at the bottom: **Places** (saved + recent), **Route**, **Speed**, **Settings**.
 - **Route:** type a place or address in **From** and **To** (or pick current location, a saved place, or the dropped pin). The route is found automatically; tap **Start**.
-- **Asking first:** tapping a saved place shows it on the map and asks "Teleport to …?" before moving you. Turn this off in Settings → Ask before teleporting.
+- **Asking first:** tapping a saved place just shows it on the map. When you tap Teleport here, Walk there or Drive there, the card asks you to confirm. Turn this off in Settings → Ask before teleporting or travelling.
 - **No Wi-Fi?** Waypoint asks you to turn off Mobile Data for a few seconds while it connects, then says when to turn it back on.
 
 ## If something goes wrong
