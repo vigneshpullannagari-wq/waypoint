@@ -358,6 +358,7 @@ final class SpoofSession: ObservableObject {
                 var traveled: CLLocationDistance = 0
                 var lastTick = Date()
                 var lastSent = Date()
+                var lastLockSave = Date.distantPast
                 await self.apply(points[0], pairing: pairing, markRecent: false, showBusy: false)
 
                 while traveled < length && !Task.isCancelled {
@@ -395,8 +396,13 @@ final class SpoofSession: ObservableObject {
                     }
 
                     traveled = min(length, traveled + speed * dt)
-                    await self.apply(path.coordinate(at: traveled), pairing: pairing, markRecent: false, showBusy: false)
+                    let here = path.coordinate(at: traveled)
+                    await self.apply(here, pairing: pairing, markRecent: false, showBusy: false)
                     lastSent = Date()
+                    if self.isLocked && now.timeIntervalSince(lastLockSave) > 10 {
+                        self.saveLockedSpot(here)
+                        lastLockSave = now
+                    }
                     if self.routeID == myID {
                         self.routeProgress = length > 0 ? min(1, traveled / length) : 1
                     }
@@ -410,6 +416,8 @@ final class SpoofSession: ObservableObject {
             self.liveSpeedKmh = 0
             self.motionLabel = nil
             if !Task.isCancelled { self.routeProgress = 1 }
+            // Arrived while locked: stay locked at the destination.
+            if self.isLocked, let sim = self.simulated { self.saveLockedSpot(sim) }
         }
     }
 
@@ -445,15 +453,20 @@ final class SpoofSession: ObservableObject {
             lastError = "Teleport somewhere first, then lock it."
             return
         }
-        cancelRoute()
+        // A trip in progress keeps going; the lock just stops anything else moving you.
         isLocked = true
+        saveLockedSpot(sim)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// Remember where to put you back if the connection drops while locked.
+    private func saveLockedSpot(_ coordinate: CLLocationCoordinate2D) {
         let place = SavedPlace(
-            name: simulatedLabel ?? Self.coordinateLabel(sim),
-            latitude: sim.latitude,
-            longitude: sim.longitude
+            name: simulatedLabel ?? Self.coordinateLabel(coordinate),
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude
         )
         SavedPlace.save([place], key: lockKey)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     func unlock() {

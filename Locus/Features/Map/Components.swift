@@ -404,3 +404,23 @@ enum SpeedPreset: Double, CaseIterable, Identifiable {
         }
     }
 }
+
+struct InfoPill: View {
+    var icon: String
+    var text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.bold))
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+    }
+}

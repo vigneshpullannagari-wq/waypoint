@@ -32,6 +32,11 @@ struct MotionModel {
     private var clock: Double = Double.random(in: 0...100)
     /// Metres of straight road ahead, updated every step.
     private var straightAhead: Double = 0
+    /// Range for the current stretch; the target drifts smoothly inside it.
+    private var range: ClosedRange<Double> = 1...1
+    /// Short sudden brake (bike / auto cutting in, pothole, speed breaker).
+    private var brakeLeft: TimeInterval = 0
+    private var brakeFactor: Double = 1
 
     init(mode: TravelMode) {
         self.mode = mode
@@ -69,6 +74,7 @@ struct MotionModel {
 
     var label: String {
         if turning && speed > 0.5 { return mode == .drive ? "Turning" : "Walking" }
+        if brakeLeft > 0 && speed > 0.5 { return "Slowing down" }
         switch phase {
         case .cruising: return "Moving with traffic"
         case .openRoad: return "Open road"
@@ -95,7 +101,32 @@ struct MotionModel {
         if phase == .openRoad && straightAhead < 450 { phaseLeft = 0 }
         if phaseLeft <= 0 { startPhase(nextPhase()) }
 
-        var target = base * fraction
+        // Within a stretch, the target drifts smoothly and continuously (no steps):
+        // it wanders away from the middle of the range and is gently pulled back,
+        // like a driver easing on and off the accelerator.
+        if range.lowerBound < range.upperBound {
+            let mid = (range.lowerBound + range.upperBound) / 2
+            let width = range.upperBound - range.lowerBound
+            let pull = mode == .drive ? 0.06 : 0.03          // per second
+            let wander = width * (mode == .drive ? 0.11 : 0.06)
+            fraction += pull * (mid - fraction) * dt + wander * dt.squareRoot() * Self.gaussian()
+            fraction = min(range.upperBound, max(range.lowerBound, fraction))
+        }
+
+        // Sudden brakes in moving traffic.
+        if brakeLeft > 0 {
+            brakeLeft -= dt
+            if brakeLeft <= 0 { brakeFactor = 1 }
+        } else if mode == .drive && (phase == .cruising || phase == .slowTraffic || phase == .openRoad) {
+            // Now and then: about once every 1–2 minutes in town, rarely on open road.
+            let chance = phase == .openRoad ? 0.004 : 0.012   // per second
+            if Double.random(in: 0..<1) < chance * dt {
+                brakeLeft = Double.random(in: 2...5)
+                brakeFactor = Double.random(in: 0.45...0.8)
+            }
+        }
+
+        var target = base * fraction * brakeFactor
 
         if phase == .jam {
             // Creep a few metres, stop, creep again.
@@ -125,16 +156,16 @@ struct MotionModel {
 
         // Never perfectly steady: two slow waves on top of the target.
         if target > 0 {
-            let wobble = 1 + 0.05 * sin(clock * 0.31) + 0.03 * sin(clock * 1.7 + 1.3)
+            let wobble = 1 + 0.02 * sin(clock * 0.09)
             target *= wobble
         }
         if mode == .drive { target = min(target, Self.maxDriveSpeed) }
 
         // Accelerate and brake like a real car / person (cars pull harder at low speed).
         let accel = mode == .drive
-            ? Double.random(in: 1.2...2.0) * (speed > 22 ? 0.45 : (speed > 14 ? 0.7 : 1))
-            : 0.8
-        let brake = mode == .drive ? 3.2 : 1.6
+            ? 1.5 * (speed > 22 ? 0.45 : (speed > 14 ? 0.7 : 1))
+            : 0.6
+        let brake = mode == .drive ? 2.6 : 1.2
         if speed < target {
             speed = min(target, speed + accel * dt)
         } else {
@@ -146,39 +177,49 @@ struct MotionModel {
 
     /// How far ahead to look for turns so there's room to brake from this speed.
     var lookahead: Double {
-        max(35, speed * speed / (2 * 2.5) + 25)
+        max(35, speed * speed / (2 * 2.2) + 30)
+    }
+
+    /// Standard normal random number (Box–Muller).
+    private static func gaussian() -> Double {
+        let u1 = Double.random(in: Double.ulpOfOne..<1)
+        let u2 = Double.random(in: 0..<1)
+        return (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
     }
 
     // MARK: - Phases
 
     private mutating func startPhase(_ next: Phase) {
         phase = next
+        defer {
+            fraction = range.lowerBound < range.upperBound ? Double.random(in: range) : range.lowerBound
+        }
         switch next {
         case .cruising:
-            fraction = Double.random(in: 0.7...1.2)       // ~34–58 km/h at normal speed
+            range = 0.7...1.2                             // ~34–58 km/h at normal speed
             phaseLeft = Double.random(in: 20...80)
         case .openRoad:
-            fraction = Double.random(in: 1.45...2.5)      // ~70–120 km/h (capped at 120)
+            range = 1.45...2.5                            // ~70–120 km/h (capped at 120)
             phaseLeft = Double.random(in: 40...200)
         case .slowTraffic:
-            fraction = Double.random(in: 0.3...0.55)      // ~15–26 km/h
+            range = 0.3...0.55                            // ~15–26 km/h
             phaseLeft = Double.random(in: 15...60)
         case .jam:
-            fraction = Double.random(in: 0.12...0.25)     // creeping ~6–12 km/h
+            range = 0.12...0.25                           // creeping ~6–12 km/h
             phaseLeft = Double.random(in: 25...120)
             stopGoMoving = false
             stopGoLeft = Double.random(in: 2...6)
         case .signal:
-            fraction = 0
+            range = 0...0
             phaseLeft = Double.random(in: 20...95)        // Indian signals can be long
         case .walking:
-            fraction = Double.random(in: 0.85...1.15)
+            range = 0.8...1.2
             phaseLeft = Double.random(in: 40...200)
         case .crowded:
-            fraction = Double.random(in: 0.55...0.8)
+            range = 0.55...0.8
             phaseLeft = Double.random(in: 15...60)
         case .crossing:
-            fraction = 0
+            range = 0...0
             phaseLeft = Double.random(in: 5...25)
         }
     }

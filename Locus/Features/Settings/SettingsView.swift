@@ -110,7 +110,7 @@ struct SettingsView: View {
                         Slider(value: $session.speedFactor, in: 0.5...3, step: 0.25)
                             .tint(LocusTheme.accent)
                     }
-                    Toggle("Ask before teleporting", isOn: $confirmTeleport)
+                    Toggle("Ask before teleporting or travelling", isOn: $confirmTeleport)
                         .tint(LocusTheme.accent)
                     Toggle("Natural GPS drift", isOn: $session.naturalDrift)
                         .tint(LocusTheme.accent)

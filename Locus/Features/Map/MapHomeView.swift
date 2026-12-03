@@ -42,19 +42,23 @@ struct MapHomeView: View {
     @State private var saveName = ""
     @State private var toast: String?
     @State private var toastIcon = "checkmark"
-    @State private var pendingTeleport: PendingTeleport?
+    /// Teleport / Walk there / Drive there waiting for a yes on the card.
+    @State private var pendingAction: PendingAction?
     /// Bottom card folded into a slim bar so the map gets the screen.
     @State private var cardExpanded = false
     @AppStorage("waypoint.confirmTeleport") private var confirmTeleport = true
 
-    private struct PendingTeleport: Equatable {
+    private struct PendingAction: Equatable {
         var coordinate: CLLocationCoordinate2D
         var name: String?
+        /// nil = teleport; otherwise walk / drive there along roads.
+        var mode: TravelMode?
 
         static func == (a: Self, b: Self) -> Bool {
             a.coordinate.latitude == b.coordinate.latitude
                 && a.coordinate.longitude == b.coordinate.longitude
                 && a.name == b.name
+                && a.mode == b.mode
         }
     }
 
@@ -182,6 +186,12 @@ struct MapHomeView: View {
         .onChange(of: session.pin?.latitude) { _, newValue in
             if newValue == nil { pinSelected = false }
         }
+        .onChange(of: session.routeActive) { _, active in
+            // Trip cancelled, stopped or finished: take the blue line off the map too.
+            if !active {
+                withAnimation(.easeOut(duration: 0.25)) { routeCoords.removeAll() }
+            }
+        }
         .task(id: pinKey) { await reverseGeocodePin() }
         .onReceive(NotificationCenter.default.publisher(for: .locusImportGPX)) { note in
             guard let url = note.object as? URL else { return }
@@ -248,26 +258,6 @@ struct MapHomeView: View {
             Button("Save") { confirmSave() }
         } message: {
             Text("It’ll show up on the home card and in Places.")
-        }
-        .alert(
-            "Teleport to \(pendingTeleport?.name ?? "this spot")?",
-            isPresented: Binding(
-                get: { pendingTeleport != nil },
-                set: { if !$0 { pendingTeleport = nil } }
-            )
-        ) {
-            Button("Cancel", role: .cancel) { pendingTeleport = nil }
-            Button("Teleport") {
-                if let target = pendingTeleport {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    session.teleport(to: target.coordinate, name: target.name, pairing: pairing)
-                }
-                pendingTeleport = nil
-            }
-        } message: {
-            if let target = pendingTeleport {
-                Text("Your iPhone’s location will change to \(Format.coordinate(target.coordinate)).")
-            }
         }
     }
 
@@ -440,7 +430,7 @@ struct MapHomeView: View {
 
     /// Drawing and the mobile-data steps always need the full card.
     private var cardMustBeOpen: Bool {
-        cardState == .drawing || cardState == .waitingForData
+        cardState == .drawing || cardState == .waitingForData || cardState == .confirm
     }
 
     private var bottomCard: some View {
@@ -467,7 +457,7 @@ struct MapHomeView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: cardState)
         .onChange(of: cardState) { _, state in
             switch state {
-            case .pin, .drawing, .waitingForData: setCard(expanded: true)
+            case .pin, .drawing, .waitingForData, .confirm: setCard(expanded: true)
             case .home: setCard(expanded: false)
             case .live:
                 // Just teleported / started: fold so you can see the map.
@@ -599,6 +589,13 @@ struct MapHomeView: View {
                 switch cardState {
                 case .live:
                     if session.routeActive {
+                        CircleButton(
+                            systemName: session.isLocked ? "lock.fill" : "lock.open",
+                            tint: session.isLocked ? LocusTheme.accent : nil,
+                            label: session.isLocked ? "Unlock" : "Lock"
+                        ) {
+                            toggleLock()
+                        }
                         CircleButton(systemName: session.routePaused ? "play.fill" : "pause.fill", label: session.routePaused ? "Resume" : "Pause") {
                             session.toggleRoutePause()
                         }
@@ -640,11 +637,12 @@ struct MapHomeView: View {
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    private enum CardState: Equatable { case drawing, waitingForData, live, pin, home }
+    private enum CardState: Equatable { case drawing, waitingForData, confirm, live, pin, home }
 
     private var cardState: CardState {
         if drawMode { return .drawing }
         if session.waitingForDataOff { return .waitingForData }
+        if pendingAction != nil { return .confirm }
         if showsLiveCard { return .live }
         if session.pin != nil { return .pin }
         return .home
@@ -655,6 +653,7 @@ struct MapHomeView: View {
         switch cardState {
         case .drawing: drawingCard
         case .waitingForData: mobileDataCard
+        case .confirm: if let action = pendingAction { confirmCard(action) }
         case .live: liveCard
         case .pin: if let pin = session.pin { pinCard(pin) }
         case .home: homeCard
@@ -762,20 +761,116 @@ struct MapHomeView: View {
         .scrollClipDisabled()
     }
 
-    /// A place was picked from a list: show it on the map as the pin, then ask.
+    /// A place was picked from a list: just show it on the map (no question yet).
     private func pick(_ place: SavedPlace) {
         choose(place.coordinate, name: place.name)
-        guard !session.isLocked else { return }
-        requestTeleport(place.coordinate, name: place.name)
     }
 
-    /// Teleport, asking first unless turned off in Settings.
+    /// Teleport, asking first (on the card) unless turned off in Settings.
     private func requestTeleport(_ coordinate: CLLocationCoordinate2D, name: String?) {
+        UISelectionFeedbackGenerator().selectionChanged()
         if confirmTeleport {
-            pendingTeleport = PendingTeleport(coordinate: coordinate, name: name)
+            pendingAction = PendingAction(coordinate: coordinate, name: name, mode: nil)
+        } else {
+            perform(PendingAction(coordinate: coordinate, name: name, mode: nil))
+        }
+    }
+
+    /// Walk / Drive there, asking first (on the card) unless turned off in Settings.
+    private func requestTravel(_ coordinate: CLLocationCoordinate2D, mode: TravelMode) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        if confirmTeleport {
+            pendingAction = PendingAction(coordinate: coordinate, name: pinPlaceName, mode: mode)
+        } else {
+            perform(PendingAction(coordinate: coordinate, name: pinPlaceName, mode: mode))
+        }
+    }
+
+    private func perform(_ action: PendingAction) {
+        pendingAction = nil
+        if let mode = action.mode {
+            travelToPin(action.coordinate, mode: mode)
         } else {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            session.teleport(to: coordinate, name: name, pairing: pairing)
+            session.teleport(to: action.coordinate, name: action.name, pairing: pairing)
+        }
+    }
+
+    // Confirm: shown in the card instead of a pop-up
+
+    private func confirmCard(_ action: PendingAction) -> some View {
+        let from = session.simulated ?? session.realCoordinate
+        let away = from.map { SpoofSession.distance($0, action.coordinate) }
+        let place = action.name ?? "this spot"
+        let title: String
+        let detail: String
+        let button: String
+        let icon: String
+        switch action.mode {
+        case .some(.drive):
+            title = "Drive to \(place)?"
+            detail = "Along real roads with traffic. You can pause or stop anytime."
+            button = "Start driving"
+            icon = "car.fill"
+        case .some(.walk):
+            title = "Walk to \(place)?"
+            detail = "Along real roads and paths. You can pause or stop anytime."
+            button = "Start walking"
+            icon = "figure.walk"
+        case .none:
+            title = "Teleport to \(place)?"
+            detail = "Your location jumps there instantly."
+            button = "Teleport"
+            icon = "location.north.fill"
+        }
+
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 14) {
+                PlaceIcon(name: action.name ?? "", size: 54)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.title3.weight(.bold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 8) {
+                if let away {
+                    InfoPill(icon: "point.topleft.down.to.point.bottomright.curvepath", text: "\(Format.distance(away)) away")
+                }
+                if let mode = action.mode, let away {
+                    InfoPill(icon: mode.icon, text: "about \(Format.duration(away * 1.3 / session.averageSpeed(for: mode)))")
+                } else if action.mode == nil {
+                    InfoPill(icon: "bolt.fill", text: "Instant")
+                }
+                if action.name == nil {
+                    InfoPill(icon: "scope", text: Format.coordinate(action.coordinate))
+                }
+            }
+
+            VStack(spacing: 10) {
+                PrimaryButton(title: button, systemImage: icon) {
+                    perform(action)
+                }
+                .disabled(session.isBusy)
+                Button {
+                    pendingAction = nil
+                } label: {
+                    Text("Cancel")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -834,7 +929,7 @@ struct MapHomeView: View {
                     speedKmh: session.averageSpeed(for: mode) * 3.6,
                     isLoading: routingMode == mode
                 ) {
-                    travelToPin(pin, mode: mode)
+                    requestTravel(pin, mode: mode)
                 }
                 .disabled(routingMode != nil)
             }
@@ -847,10 +942,11 @@ struct MapHomeView: View {
         if session.status == .connecting { return "Connecting…" }
         if case .reconnecting = session.status { return "Reconnecting…" }
         if session.status.isDropped { return "Connection lost" }
-        if session.isLocked { return "Locked" }
+        if session.isLocked && !session.routeActive { return "Locked" }
         if session.routeActive {
             if session.routePaused { return "Paused" }
-            return session.travelMode == .drive ? "Driving" : "Walking"
+            let verb = session.travelMode == .drive ? "Driving" : "Walking"
+            return session.isLocked ? "\(verb) · locked" : verb
         }
         return "You’re here"
     }
@@ -970,7 +1066,7 @@ struct MapHomeView: View {
                                 systemImage: mode.icon,
                                 isLoading: routingMode == mode
                             ) {
-                                travelToPin(pin, mode: mode)
+                                requestTravel(pin, mode: mode)
                             }
                             .disabled(routingMode != nil)
                         }
@@ -1111,7 +1207,9 @@ struct MapHomeView: View {
             showToast("Unlocked", icon: "lock.open.fill")
         } else {
             session.lock()
-            if session.isLocked { showToast("Locked here", icon: "lock.fill") }
+            if session.isLocked {
+                showToast(session.routeActive ? "Locked. The trip keeps going." : "Locked here", icon: "lock.fill")
+            }
         }
     }
 
