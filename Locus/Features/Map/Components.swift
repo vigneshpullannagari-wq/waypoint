@@ -197,7 +197,7 @@ struct TravelButton: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(mode == .walk ? "Walk there" : "Drive there")
                         .font(.subheadline.weight(.semibold))
-                    Text(String(format: "%.0f km/h", speedKmh))
+                    Text(String(format: mode == .drive ? "~%.0f km/h in traffic" : "~%.0f km/h", speedKmh))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()

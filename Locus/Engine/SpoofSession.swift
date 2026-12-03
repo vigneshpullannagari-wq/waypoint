@@ -80,6 +80,10 @@ final class SpoofSession: ObservableObject {
     @Published var routePaused = false
     @Published private(set) var routeProgress: Double = 0
     @Published private(set) var routeTotalMeters: CLLocationDistance = 0
+    /// Live speed while following a route (km/h), from the traffic model.
+    @Published private(set) var liveSpeedKmh: Double = 0
+    /// What the traffic model is doing: "Slow traffic", "Waiting at a signal", …
+    @Published private(set) var motionLabel: String?
 
     /// 0.5× … 3× on top of the travel mode's base speed (routes).
     @Published var speedFactor: Double {
@@ -205,6 +209,16 @@ final class SpoofSession: ObservableObject {
         max(0, routeTotalMeters * (1 - routeProgress))
     }
 
+    /// Typical average speed (m/s) for time estimates, including traffic and stops.
+    func averageSpeed(for mode: TravelMode) -> Double {
+        max(0.1, mode.baseSpeed * speedFactor * MotionModel.averageFraction(for: mode))
+    }
+
+    /// Time left on the playing route, allowing for traffic.
+    var routeSecondsLeft: TimeInterval {
+        routeRemainingMeters / averageSpeed(for: travelMode)
+    }
+
     // MARK: - Teleport / stop
 
     func teleport(to coordinate: CLLocationCoordinate2D, name: String? = nil, pairing: PairingStore) {
@@ -316,47 +330,66 @@ final class SpoofSession: ObservableObject {
 
         // Created on the main actor, so the body runs there too: reading
         // speed / pause state live means changes apply mid-route.
+        // Moves once a second at a speed from the traffic model, so it speeds up,
+        // slows down, stops at signals and brakes for turns on its own.
         routeTask = Task { [weak self] in
-            var path = coordinates
+            var points = coordinates
             let isClosed = Self.distance(coordinates[0], coordinates[coordinates.count - 1]) < 30
+            let tick: TimeInterval = 1.0
             repeat {
                 guard let self else { return }
-                var done: CLLocationDistance = 0
-                var previous = path[0]
-                await self.apply(previous, pairing: pairing, markRecent: false, showBusy: false)
-                for next in path.dropFirst() {
+                let path = RoutePath(points)
+                let length = path.length
+                var model = MotionModel(mode: self.travelMode)
+                var traveled: CLLocationDistance = 0
+                var lastTick = Date()
+                var lastSent = Date()
+                await self.apply(points[0], pairing: pairing, markRecent: false, showBusy: false)
+
+                while traveled < length && !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(tick * 1_000_000_000))
                     if Task.isCancelled { break }
-                    let segment = Self.distance(previous, next)
-                    let stepMeters: CLLocationDistance = min(12, max(3, self.travelMode.baseSpeed * self.speedFactor * 0.5))
-                    let steps = max(1, Int(ceil(segment / stepMeters)))
-                    for i in 1...steps {
-                        if Task.isCancelled { break }
-                        while self.routePaused && !Task.isCancelled {
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                        }
-                        let speed = max(0.5, self.travelMode.baseSpeed * self.speedFactor * Double.random(in: 0.88...1.12))
-                        let delay = (segment / Double(steps)) / speed
-                        try? await Task.sleep(nanoseconds: UInt64(max(0.05, delay) * 1_000_000_000))
-                        if Task.isCancelled { break }
-                        let t = Double(i) / Double(steps)
-                        let coord = CLLocationCoordinate2D(
-                            latitude: previous.latitude + (next.latitude - previous.latitude) * t,
-                            longitude: previous.longitude + (next.longitude - previous.longitude) * t
-                        )
-                        await self.apply(coord, pairing: pairing, markRecent: false, showBusy: false)
-                        done += segment / Double(steps)
-                        if self.routeID == myID {
-                            self.routeProgress = total > 0 ? min(1, done / total) : 1
-                        }
+                    let now = Date()
+                    let dt = min(3, now.timeIntervalSince(lastTick))
+                    lastTick = now
+
+                    if self.routePaused {
+                        self.liveSpeedKmh = 0
+                        self.motionLabel = "Paused"
+                        continue
                     }
-                    previous = next
+
+                    let base = self.travelMode.baseSpeed * self.speedFactor
+                    let speed = model.step(dt: dt, base: base, turnDegrees: path.turnAhead(at: traveled))
+                    if self.routeID == myID {
+                        self.liveSpeedKmh = speed * 3.6
+                        self.motionLabel = model.label
+                    }
+
+                    if speed < 0.05 {
+                        // Standing still (signal, jam): keep the fix fresh now and then.
+                        if now.timeIntervalSince(lastSent) > 4 {
+                            await self.apply(path.coordinate(at: traveled), pairing: pairing, markRecent: false, showBusy: false)
+                            lastSent = Date()
+                        }
+                        continue
+                    }
+
+                    traveled = min(length, traveled + speed * dt)
+                    await self.apply(path.coordinate(at: traveled), pairing: pairing, markRecent: false, showBusy: false)
+                    lastSent = Date()
+                    if self.routeID == myID {
+                        self.routeProgress = length > 0 ? min(1, traveled / length) : 1
+                    }
                 }
-                if loop && !isClosed { path.reverse() }
+                if loop && !isClosed { points.reverse() }
             } while loop && !Task.isCancelled
 
             guard let self, self.routeID == myID else { return }
             self.routeActive = false
             self.routePaused = false
+            self.liveSpeedKmh = 0
+            self.motionLabel = nil
             if !Task.isCancelled { self.routeProgress = 1 }
         }
     }
@@ -373,6 +406,8 @@ final class SpoofSession: ObservableObject {
         routeActive = false
         routePaused = false
         routeProgress = 0
+        liveSpeedKmh = 0
+        motionLabel = nil
     }
 
     static func length(of path: [CLLocationCoordinate2D]) -> CLLocationDistance {

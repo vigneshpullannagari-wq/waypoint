@@ -39,7 +39,7 @@ struct RoutePlannerSheet: View {
     }
 
     private var metersPerSecond: Double {
-        max(0.1, session.travelMode.baseSpeed * session.speedFactor)
+        session.averageSpeed(for: session.travelMode)
     }
 
     private var fromPlaceholder: String {
@@ -312,7 +312,7 @@ struct RoutePlannerSheet: View {
                             .font(.title3.weight(.semibold))
                         Text(mode.title)
                             .font(.subheadline.weight(.semibold))
-                        Text(String(format: "%.0f km/h", mode.baseSpeed * session.speedFactor * 3.6))
+                        Text(String(format: mode == .drive ? "~%.0f km/h with traffic" : "~%.0f km/h", session.averageSpeed(for: mode) * 3.6))
                             .font(.caption)
                             .foregroundStyle(selected ? Color.black.opacity(0.6) : Color.secondary)
                             .monospacedDigit()

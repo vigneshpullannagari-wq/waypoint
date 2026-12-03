@@ -535,7 +535,7 @@ struct MapHomeView: View {
         switch cardState {
         case .live:
             if session.routeActive {
-                return "\(Format.distance(session.routeRemainingMeters)) left"
+                return "\(Int(session.liveSpeedKmh.rounded())) km/h · \(session.motionLabel ?? "Starting") · \(Format.distance(session.routeRemainingMeters)) left"
             }
             return session.simulatedLabel ?? session.simulated.map(Format.coordinate) ?? "Starting…"
         case .pin:
@@ -831,7 +831,7 @@ struct MapHomeView: View {
             ForEach(TravelMode.allCases) { mode in
                 TravelButton(
                     mode: mode,
-                    speedKmh: mode.baseSpeed * session.speedFactor * 3.6,
+                    speedKmh: session.averageSpeed(for: mode) * 3.6,
                     isLoading: routingMode == mode
                 ) {
                     travelToPin(pin, mode: mode)
@@ -853,6 +853,16 @@ struct MapHomeView: View {
             return session.travelMode == .drive ? "Driving" : "Walking"
         }
         return "You’re here"
+    }
+
+    /// Green when moving freely, amber in slow traffic / turns, red when stuck or stopped.
+    private var trafficColor: Color {
+        switch session.motionLabel {
+        case "Moving with traffic", "Walking": return LocusTheme.statusGood
+        case "Stuck in traffic", "Waiting at a signal", "Waiting to cross": return LocusTheme.statusBad
+        case nil, "Paused": return .secondary
+        default: return LocusTheme.statusWarn
+        }
     }
 
     private var liveColor: Color {
@@ -912,17 +922,33 @@ struct MapHomeView: View {
 
             if session.routeActive {
                 VStack(alignment: .leading, spacing: 8) {
-                    ProgressView(value: session.routeProgress)
-                        .tint(LocusTheme.accent)
-                    HStack {
-                        Text("\(Format.distance(session.routeRemainingMeters)) · \(Format.duration(session.routeRemainingMeters / max(0.1, session.travelMode.baseSpeed * session.speedFactor))) left")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(spacing: 0) {
+                            Text("\(Int(session.liveSpeedKmh.rounded()))")
+                                .font(.title2.weight(.bold).monospacedDigit())
+                                .contentTransition(.numericText())
+                                .animation(.easeOut(duration: 0.4), value: Int(session.liveSpeedKmh.rounded()))
+                            Text("km/h")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(width: 54, height: 54)
+                        .background(Circle().fill(Color.primary.opacity(0.07)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(session.motionLabel ?? "Starting…")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(trafficColor)
+                            Text("\(Format.distance(session.routeRemainingMeters)) · about \(Format.duration(session.routeSecondsLeft)) left")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
                         CircleButton(systemName: session.routePaused ? "play.fill" : "pause.fill", label: session.routePaused ? "Resume" : "Pause") {
                             session.toggleRoutePause()
                         }
                     }
+                    ProgressView(value: session.routeProgress)
+                        .tint(LocusTheme.accent)
                 }
             } else if session.isLocked {
                 Text("Nothing can move you until you unlock. If the connection drops, Waypoint puts you back here when you open it.")
@@ -1043,7 +1069,7 @@ struct MapHomeView: View {
             BarTab(title: "Places", systemName: "star.fill") { showPlaces = true }
             BarTab(title: "Route", systemName: "point.topleft.down.to.point.bottomright.curvepath") { showRouteSheet = true }
             Menu {
-                Section("Speed · walk \(Int((TravelMode.walk.baseSpeed * session.speedFactor * 3.6).rounded())) km/h, drive \(Int((TravelMode.drive.baseSpeed * session.speedFactor * 3.6).rounded())) km/h") {
+                Section("Average with traffic · walk \(Int((session.averageSpeed(for: .walk) * 3.6).rounded())) km/h, drive \(Int((session.averageSpeed(for: .drive) * 3.6).rounded())) km/h") {
                     ForEach(SpeedPreset.allCases) { preset in
                         Button {
                             session.speedFactor = preset.factor

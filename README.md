@@ -12,6 +12,7 @@ Based on [Locus](https://github.com/ChrisMack32/Locus) by ChrisMack32 (MIT licen
 - **Teleport** by tapping the map, searching a place, or pasting coordinates (`17.385, 78.4867`)
 - **Saved places** as one-tap chips on the home card, with automatic icons (Home 🏠, College 🎓, Gym 🏋️…)
 - **Walk there / Drive there** along real roads, hands-free, with progress, time left and pause
+- **Realistic traffic**: driving speed changes by itself like Indian city traffic (open roads, slow traffic, jams, long signals, braking for turns; about 26 km/h average), with a live speedometer
 - **Lock** your location so nothing moves it; it's put back if the connection drops
 - **Routes**: From → To like Apple Maps, repeat back and forth, draw your own path, GPX import/export
 - **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects
