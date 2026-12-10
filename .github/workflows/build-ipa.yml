@@ -65,13 +65,18 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             build | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Locus.app
+          if ! grep -q "BUILD SUCCEEDED" build.log; then
+            echo "::error::Xcode build failed"; grep -E "error:" build.log | head -40; exit 1
+          fi
+          test -s build/Build/Products/Release-iphoneos/Locus.app/Locus
 
       - name: Package IPA
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Locus.app Payload/
           zip -qry Waypoint.ipa Payload
+          size=$(stat -f%z Waypoint.ipa)
+          if [ "$size" -lt 1000000 ]; then echo "::error::IPA is only $size bytes, something is missing"; exit 1; fi
           shasum -a 256 Waypoint.ipa | tee Waypoint.ipa.sha256
 
       - name: Upload build log on failure
