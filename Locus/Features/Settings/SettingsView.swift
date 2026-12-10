@@ -137,6 +137,17 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: appVersion)
+                    if let left = AppExpiry.shortText, let when = AppExpiry.dateText {
+                        LabeledContent("Install") {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(left)
+                                    .foregroundStyle(AppExpiry.isExpiringSoon ? LocusTheme.statusWarn : .secondary)
+                                Text(when)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     LabeledContent("Engine", value: "Apple developer location service")
                     Text("Waypoint is built on Locus by ChrisMack32 (MIT licence). Location injection uses the MIT-licensed idevice library.")
                         .font(.footnote)

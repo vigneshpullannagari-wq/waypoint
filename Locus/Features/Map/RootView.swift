@@ -7,7 +7,10 @@ struct RootView: View {
 
     var body: some View {
         MapHomeView()
-            .onAppear { session.restoreLockIfNeeded(pairing: pairing) }
+            .onAppear {
+                session.restoreLockIfNeeded(pairing: pairing)
+                AppExpiry.scheduleReminders()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { session.restoreLockIfNeeded(pairing: pairing) }
             }

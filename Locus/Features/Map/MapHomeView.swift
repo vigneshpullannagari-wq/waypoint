@@ -531,6 +531,7 @@ struct MapHomeView: View {
         case .pin:
             return pinAddress ?? session.pin.map(Format.coordinate) ?? ""
         default:
+            if AppExpiry.isExpiringSoon, let text = AppExpiry.shortText { return "\(text) · reinstall with iloader" }
             if !tunnel.connected { return "Turn on LocalDevVPN" }
             return session.favorites.isEmpty ? "Tap to search, save and plan" : "\(session.favorites.count) saved place\(session.favorites.count == 1 ? "" : "s")"
         }
@@ -674,6 +675,14 @@ struct MapHomeView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+            }
+
+            if AppExpiry.isExpiringSoon, let text = AppExpiry.shortText {
+                InfoBanner(
+                    icon: "clock.badge.exclamationmark.fill",
+                    tint: LocusTheme.statusWarn,
+                    text: "\(text). Reinstall with iloader to reset it to 7 days."
+                )
             }
 
             VStack(alignment: .leading, spacing: 8) {

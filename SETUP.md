@@ -84,6 +84,15 @@ Done. The pairing is saved on the phone.
 - **Asking first:** tapping a saved place just shows it on the map. When you tap Teleport here, Walk there or Drive there, the card asks you to confirm. Turn this off in Settings → Ask before teleporting or travelling.
 - **No Wi-Fi?** Waypoint asks you to turn off Mobile Data for a few seconds while it connects, then says when to turn it back on.
 
+## Expiry (free Apple ID)
+
+Installs from iloader (or SideStore) stop opening after **7 days** ("Waypoint is not available"). Waypoint now reads its own expiry date and:
+- notifies you **2 days, 1 day and 3 hours** before it stops working,
+- shows a yellow **"Expires in …"** banner on the home card when 2 days or less remain,
+- shows the exact date in **Settings → About → Install**.
+
+Reinstall the same Waypoint.ipa with iloader to reset it to 7 days (saved places and pairing stay, as long as you don't delete the app first).
+
 ## If something goes wrong
 
 | Problem | Fix |
