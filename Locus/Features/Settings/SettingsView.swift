@@ -99,16 +99,10 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Speed")
-                            Spacer()
-                            Text(String(format: "×%g · %.0f km/h", session.speedFactor, session.currentSpeedKmh))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                    Picker("Traffic", selection: $session.trafficLevel) {
+                        ForEach(TrafficLevel.allCases) { level in
+                            Text(level.title).tag(level)
                         }
-                        Slider(value: $session.speedFactor, in: 0.5...3, step: 0.25)
-                            .tint(LocusTheme.accent)
                     }
                     Toggle("Ask before teleporting or travelling", isOn: $confirmTeleport)
                         .tint(LocusTheme.accent)

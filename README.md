@@ -17,7 +17,7 @@ Based on [Locus](https://github.com/ChrisMack32/Locus) by ChrisMack32 (MIT licen
 - **Routes**: From → To like Apple Maps, repeat back and forth, draw your own path, GPX import/export
 - **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects
 - **Places**: Saved / Recent, search, rename, show on map
-- Light / dark / system theme, adjustable speed, optional natural GPS drift
+- Light / dark / system theme, **Traffic** setting (Empty roads / Light / Normal / Heavy), optional natural GPS drift
 
 ## What changed from Locus
 

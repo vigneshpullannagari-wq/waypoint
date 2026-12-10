@@ -38,6 +38,7 @@ struct MapHomeView: View {
     @State private var showPlaces = false
     @State private var showRouteSheet = false
     @State private var showGPXImporter = false
+    @State private var showTraffic = false
     @State private var saveTarget: CLLocationCoordinate2D?
     @State private var saveName = ""
     @State private var toast: String?
@@ -204,6 +205,11 @@ struct MapHomeView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showTraffic) {
+            TrafficSheet()
+                .presentationDetents([.height(470)])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPlaces) {
             PlacesView(
@@ -1173,23 +1179,11 @@ struct MapHomeView: View {
         HStack(spacing: 0) {
             BarTab(title: "Places", systemName: "star.fill") { showPlaces = true }
             BarTab(title: "Route", systemName: "point.topleft.down.to.point.bottomright.curvepath") { showRouteSheet = true }
-            Menu {
-                Section("Average with traffic · walk \(Int((session.averageSpeed(for: .walk) * 3.6).rounded())) km/h, drive \(Int((session.averageSpeed(for: .drive) * 3.6).rounded())) km/h") {
-                    ForEach(SpeedPreset.allCases) { preset in
-                        Button {
-                            session.speedFactor = preset.factor
-                        } label: {
-                            if abs(session.speedFactor - preset.factor) < 0.01 {
-                                Label(preset.title, systemImage: "checkmark")
-                            } else {
-                                Text(preset.title)
-                            }
-                        }
-                    }
-                }
-            } label: {
-                BarTabLabel(title: "Speed", systemName: "speedometer", active: abs(session.speedFactor - 1) > 0.01)
-            }
+            BarTab(
+                title: "Traffic",
+                systemName: session.trafficLevel.icon,
+                active: session.trafficLevel != .normal
+            ) { showTraffic = true }
             BarTab(title: "Settings", systemName: "gearshape.fill") { showSettings = true }
         }
     }

@@ -361,13 +361,14 @@ struct RoutePlannerSheet: View {
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-        .task(id: "\(routeCoords.count)-\(Int(routeLength))-\(session.travelMode.rawValue)-\(session.speedFactor)") {
+        .task(id: "\(routeCoords.count)-\(Int(routeLength))-\(session.travelMode.rawValue)-\(session.trafficLevel.rawValue)") {
             estimatedSeconds = nil
             let path = RoutePath(routeCoords)
             let mode = session.travelMode
-            let base = mode.baseSpeed * session.speedFactor
+            let base = mode.baseSpeed
+            let traffic = session.trafficLevel
             let seconds = await Task.detached(priority: .userInitiated) {
-                MotionModel.estimateDuration(of: path, mode: mode, base: base)
+                MotionModel.estimateDuration(of: path, mode: mode, base: base, traffic: traffic)
             }.value
             if !Task.isCancelled { estimatedSeconds = seconds }
         }

@@ -1,6 +1,41 @@
 import CoreLocation
 import Foundation
 
+/// How busy the roads are. Changes signals, jams, slow stretches and pace — the
+/// whole feel of a trip, not just top speed.
+enum TrafficLevel: String, CaseIterable, Identifiable {
+    case empty, light, normal, heavy
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .empty: return "Empty roads"
+        case .light: return "Light"
+        case .normal: return "Normal"
+        case .heavy: return "Heavy"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .empty: return "Late night. Almost no signals, no jams."
+        case .light: return "A few signals, the odd slow patch."
+        case .normal: return "Everyday city traffic."
+        case .heavy: return "Rush hour. Jams and long signals."
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .empty: return "moon.stars.fill"
+        case .light: return "car.fill"
+        case .normal: return "car.2.fill"
+        case .heavy: return "car.side.rear.and.collision.and.car.side.front"
+        }
+    }
+}
+
 /// Realistic, always-changing speed for routes.
 ///
 /// Driving is modelled on Indian city traffic: open stretches, slow traffic,
@@ -19,6 +54,8 @@ struct MotionModel {
     static let maxDriveSpeed: Double = 120 / 3.6
 
     let mode: TravelMode
+    /// Can change mid-trip; takes effect from the next stretch.
+    var traffic: TrafficLevel
     private(set) var phase: Phase
     /// Current speed in metres per second.
     private(set) var speed: Double = 0
@@ -38,18 +75,19 @@ struct MotionModel {
     private var brakeLeft: TimeInterval = 0
     private var brakeFactor: Double = 1
 
-    init(mode: TravelMode) {
+    init(mode: TravelMode, traffic: TrafficLevel = .normal) {
         self.mode = mode
+        self.traffic = traffic
         self.phase = mode == .drive ? .cruising : .walking
         startPhase(phase)
     }
 
     /// Expected travel time for a path: runs the model a few times quickly and averages.
-    static func estimateDuration(of path: RoutePath, mode: TravelMode, base: Double, runs: Int = 5) -> TimeInterval {
+    static func estimateDuration(of path: RoutePath, mode: TravelMode, base: Double, traffic: TrafficLevel = .normal, runs: Int = 5) -> TimeInterval {
         guard path.length > 1 else { return 0 }
         var total: TimeInterval = 0
         for _ in 0..<max(1, runs) {
-            var model = MotionModel(mode: mode)
+            var model = MotionModel(mode: mode, traffic: traffic)
             var traveled = 0.0, t = 0.0
             let dt = 1.0
             while traveled < path.length && t < 12 * 3600 {
@@ -67,9 +105,22 @@ struct MotionModel {
         return total / Double(max(1, runs))
     }
 
-    /// Typical average speed as a fraction of the base speed, for time estimates.
-    static func averageFraction(for mode: TravelMode) -> Double {
-        mode == .drive ? 0.55 : 0.97
+    /// Typical city average speed as a fraction of the base speed (from simulation).
+    static func averageFraction(for mode: TravelMode, traffic: TrafficLevel = .normal) -> Double {
+        if mode == .walk {
+            switch traffic {
+            case .empty: return 1.11
+            case .light: return 1.02
+            case .normal: return 0.97
+            case .heavy: return 0.80
+            }
+        }
+        switch traffic {
+        case .empty: return 0.93
+        case .light: return 0.72
+        case .normal: return 0.53
+        case .heavy: return 0.21
+        }
     }
 
     var label: String {
@@ -194,63 +245,106 @@ struct MotionModel {
         defer {
             fraction = range.lowerBound < range.upperBound ? Double.random(in: range) : range.lowerBound
         }
+        let t = traffic
         switch next {
         case .cruising:
-            range = 0.7...1.2                             // ~34–58 km/h at normal speed
-            phaseLeft = Double.random(in: 20...80)
+            switch t {                                    // at 48 km/h base:
+            case .empty: range = 0.95...1.4               // ~46–67 km/h
+            case .light: range = 0.8...1.25               // ~38–60
+            case .normal: range = 0.7...1.2               // ~34–58
+            case .heavy: range = 0.5...0.9                // ~24–43
+            }
+            phaseLeft = t == .heavy ? .random(in: 15...50) : (t == .empty ? .random(in: 40...140) : .random(in: 20...90))
         case .openRoad:
-            range = 1.45...2.5                            // ~70–120 km/h (capped at 120)
-            phaseLeft = Double.random(in: 40...200)
+            range = t == .heavy ? 1.2...1.8 : 1.45...2.5  // up to 120 (capped)
+            phaseLeft = .random(in: 40...200)
         case .slowTraffic:
-            range = 0.3...0.55                            // ~15–26 km/h
-            phaseLeft = Double.random(in: 15...60)
+            switch t {
+            case .empty: range = 0.45...0.65
+            case .light: range = 0.35...0.6
+            case .normal: range = 0.3...0.55              // ~15–26 km/h
+            case .heavy: range = 0.18...0.42              // ~9–20 km/h
+            }
+            phaseLeft = t == .heavy ? .random(in: 30...120) : .random(in: 15...60)
         case .jam:
             range = 0.12...0.25                           // creeping ~6–12 km/h
-            phaseLeft = Double.random(in: 25...120)
+            switch t {
+            case .empty, .light: phaseLeft = .random(in: 20...60)
+            case .normal: phaseLeft = .random(in: 25...120)
+            case .heavy: phaseLeft = .random(in: 60...240)
+            }
             stopGoMoving = false
-            stopGoLeft = Double.random(in: 2...6)
+            stopGoLeft = .random(in: 2...6)
         case .signal:
             range = 0...0
-            phaseLeft = Double.random(in: 20...95)        // Indian signals can be long
+            switch t {
+            case .empty: phaseLeft = .random(in: 10...30)
+            case .light: phaseLeft = .random(in: 15...60)
+            case .normal: phaseLeft = .random(in: 20...95)   // Indian signals can be long
+            case .heavy: phaseLeft = .random(in: 45...150)
+            }
         case .walking:
-            range = 0.8...1.2
-            phaseLeft = Double.random(in: 40...200)
+            switch t {
+            case .empty: range = 0.95...1.3                // brisk
+            case .light: range = 0.85...1.25
+            case .normal: range = 0.8...1.2
+            case .heavy: range = 0.7...1.05
+            }
+            phaseLeft = .random(in: 40...200)
         case .crowded:
-            range = 0.55...0.8
-            phaseLeft = Double.random(in: 15...60)
+            range = t == .heavy ? 0.45...0.7 : 0.55...0.8
+            phaseLeft = t == .heavy ? .random(in: 30...90) : .random(in: 15...60)
         case .crossing:
             range = 0...0
-            phaseLeft = Double.random(in: 5...25)
+            phaseLeft = t == .heavy ? .random(in: 10...40) : .random(in: 5...25)
         }
     }
 
+    /// Picks one of `options` using the given weights (they needn't add to 1).
+    private func pick(_ options: [(Phase, Double)]) -> Phase {
+        let total = options.reduce(0) { $0 + $1.1 }
+        var roll = Double.random(in: 0..<max(total, 0.0001))
+        for (phase, weight) in options {
+            if roll < weight { return phase }
+            roll -= weight
+        }
+        return options.last?.0 ?? .cruising
+    }
+
     private func nextPhase() -> Phase {
-        let roll = Double.random(in: 0..<1)
+        let t = traffic
+        let longStraight = straightAhead > 1200
+        let openChance: Double = [TrafficLevel.empty: 0.85, .light: 0.75, .normal: 0.7, .heavy: 0.35][t] ?? 0.7
         switch phase {
-        case .cruising:
-            // Long straight road (highway / ORR / flyover): open up most of the time.
-            if straightAhead > 1200 && roll < 0.7 { return .openRoad }
-            if roll < 0.45 { return .cruising }
-            if roll < 0.70 { return .slowTraffic }
-            if roll < 0.82 { return .jam }
-            return .signal
+        case .cruising, .slowTraffic:
+            if longStraight && Double.random(in: 0..<1) < openChance { return .openRoad }
+            // weights: keep moving, slow traffic, jam, signal
+            let fromSlow = phase == .slowTraffic
+            switch t {
+            case .empty: return pick([(.cruising, fromSlow ? 0.85 : 0.80), (.slowTraffic, fromSlow ? 0.08 : 0.12), (.signal, 0.07)])
+            case .light: return pick([(.cruising, fromSlow ? 0.65 : 0.62), (.slowTraffic, fromSlow ? 0.17 : 0.20), (.jam, 0.05), (.signal, 0.13)])
+            case .normal: return pick([(.cruising, 0.45), (.slowTraffic, fromSlow ? 0.20 : 0.25), (.jam, fromSlow ? 0.20 : 0.12), (.signal, fromSlow ? 0.15 : 0.18)])
+            case .heavy: return pick([(.cruising, 0.25), (.slowTraffic, fromSlow ? 0.30 : 0.33), (.jam, fromSlow ? 0.30 : 0.24), (.signal, 0.18)])
+            }
         case .openRoad:
-            if straightAhead > 1200 && roll < 0.65 { return .openRoad }
-            return roll < 0.85 ? .cruising : .slowTraffic
-        case .slowTraffic:
-            if roll < 0.45 { return .cruising }
-            if roll < 0.65 { return .slowTraffic }
-            if roll < 0.85 { return .jam }
-            return .signal
+            if longStraight && Double.random(in: 0..<1) < openChance { return .openRoad }
+            return t == .heavy ? pick([(.cruising, 0.5), (.slowTraffic, 0.5)]) : pick([(.cruising, 0.85), (.slowTraffic, 0.15)])
         case .jam:
-            return roll < 0.6 ? .slowTraffic : .cruising
+            switch t {
+            case .empty, .light: return .cruising
+            case .normal: return pick([(.slowTraffic, 0.6), (.cruising, 0.4)])
+            case .heavy: return pick([(.slowTraffic, 0.75), (.jam, 0.1), (.cruising, 0.15)])
+            }
         case .signal:
             // Green: everyone pulls away, sometimes into a crowd.
-            return roll < 0.75 ? .cruising : .slowTraffic
+            return t == .heavy ? pick([(.cruising, 0.45), (.slowTraffic, 0.55)]) : pick([(.cruising, 0.8), (.slowTraffic, 0.2)])
         case .walking:
-            if roll < 0.70 { return .walking }
-            if roll < 0.85 { return .crowded }
-            return .crossing
+            switch t {
+            case .empty: return pick([(.walking, 0.9), (.crossing, 0.1)])
+            case .light: return pick([(.walking, 0.78), (.crowded, 0.1), (.crossing, 0.12)])
+            case .normal: return pick([(.walking, 0.70), (.crowded, 0.15), (.crossing, 0.15)])
+            case .heavy: return pick([(.walking, 0.5), (.crowded, 0.3), (.crossing, 0.2)])
+            }
         case .crowded, .crossing:
             return .walking
         }

@@ -86,8 +86,15 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var motionLabel: String?
 
     /// 0.5× … 3× on top of the travel mode's base speed (routes).
-    @Published var speedFactor: Double {
-        didSet { UserDefaults.standard.set(speedFactor, forKey: speedFactorKey) }
+    /// Retired: was a top-speed multiplier that didn't change traffic. Always 1 now.
+    @Published var speedFactor: Double = 1
+
+    /// How busy the roads are: changes signals, jams, slow stretches and pace.
+    @Published var trafficLevel: TrafficLevel {
+        didSet {
+            UserDefaults.standard.set(trafficLevel.rawValue, forKey: "waypoint.traffic")
+            routeExpectedSeconds = 0   // re-estimate time left with the new traffic
+        }
     }
 
     /// Small random wobble (a few metres) while standing still, like a real GPS fix.
@@ -125,13 +132,11 @@ final class SpoofSession: ObservableObject {
 
     private let favoritesKey = "locus.favorites"
     private let recentsKey = "locus.recents"
-    private let speedFactorKey = "waypoint.speedFactor"
     private let driftKey = "waypoint.naturalDrift"
     private let lockKey = "waypoint.lockedPlace"
 
     init() {
-        let storedFactor = UserDefaults.standard.double(forKey: "waypoint.speedFactor")
-        speedFactor = storedFactor == 0 ? 1.0 : min(3, max(0.5, storedFactor))
+        trafficLevel = TrafficLevel(rawValue: UserDefaults.standard.string(forKey: "waypoint.traffic") ?? "") ?? .normal
         naturalDrift = UserDefaults.standard.bool(forKey: "waypoint.naturalDrift")
         favorites = SavedPlace.load(key: favoritesKey)
         recents = SavedPlace.load(key: recentsKey)
@@ -211,7 +216,7 @@ final class SpoofSession: ObservableObject {
 
     /// Typical average speed (m/s) for time estimates, including traffic and stops.
     func averageSpeed(for mode: TravelMode) -> Double {
-        max(0.1, mode.baseSpeed * speedFactor * MotionModel.averageFraction(for: mode))
+        max(0.1, mode.baseSpeed * MotionModel.averageFraction(for: mode, traffic: trafficLevel))
     }
 
     /// Expected duration of the playing route (simulated with the traffic model at start).
@@ -329,10 +334,11 @@ final class SpoofSession: ObservableObject {
         routeTotalMeters = total
         routeExpectedSeconds = 0
         let estimateMode = travelMode
-        let estimateBase = travelMode.baseSpeed * speedFactor
+        let estimateBase = travelMode.baseSpeed
+        let estimateTraffic = trafficLevel
         Task { [weak self] in
             let seconds = await Task.detached(priority: .utility) {
-                MotionModel.estimateDuration(of: RoutePath(coordinates), mode: estimateMode, base: estimateBase)
+                MotionModel.estimateDuration(of: RoutePath(coordinates), mode: estimateMode, base: estimateBase, traffic: estimateTraffic)
             }.value
             guard let self, self.routeID == myID else { return }
             self.routeExpectedSeconds = seconds
@@ -354,7 +360,7 @@ final class SpoofSession: ObservableObject {
                 guard let self else { return }
                 let path = RoutePath(points)
                 let length = path.length
-                var model = MotionModel(mode: self.travelMode)
+                var model = MotionModel(mode: self.travelMode, traffic: self.trafficLevel)
                 var traveled: CLLocationDistance = 0
                 var lastTick = Date()
                 var lastSent = Date()
@@ -374,7 +380,8 @@ final class SpoofSession: ObservableObject {
                         continue
                     }
 
-                    let base = self.travelMode.baseSpeed * self.speedFactor
+                    let base = self.travelMode.baseSpeed
+                    model.traffic = self.trafficLevel   // change it mid-trip and it applies from the next stretch
                     let speed = model.step(
                         dt: dt,
                         base: base,
