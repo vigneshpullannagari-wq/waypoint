@@ -52,6 +52,16 @@ The build checks the fingerprint of the location library before using it, and pr
 
 ## 5. Install with SideStore
 
+**Easiest (gets updates automatically):** in SideStore go to **Sources → +** and add:
+
+```
+https://raw.githubusercontent.com/vigneshpullannagari-wq/waypoint/main/source.json
+```
+
+Then open **Browse**, find **Waypoint** and tap **Free / Install**. New versions show up under **My Apps → Updates**.
+
+**Or by file:**
+
 1. Make sure LocalDevVPN is connected.
 2. SideStore → **My Apps** → **+** → pick `Waypoint.ipa` from Files.
 

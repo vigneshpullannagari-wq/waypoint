@@ -94,6 +94,42 @@ jobs:
             Waypoint.ipa
             Waypoint.ipa.sha256
 
+      - name: Read version
+        id: ver
+        run: |
+          echo "version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/Locus.app/Info.plist)" >> "$GITHUB_OUTPUT"
+          echo "build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Payload/Locus.app/Info.plist)" >> "$GITHUB_OUTPUT"
+
+      # A release per version, so each version in the SideStore source keeps its own download link.
+      - name: Publish versioned release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.build }}
+          name: Waypoint ${{ steps.ver.outputs.version }} (${{ steps.ver.outputs.build }})
+          body: "Waypoint ${{ steps.ver.outputs.version }}, built from commit ${{ github.sha }}. Install with SideStore (add the source) or iloader."
+          make_latest: true
+          files: |
+            Waypoint.ipa
+            Waypoint.ipa.sha256
+
+      - name: Update SideStore source
+        env:
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          TAG="v${{ steps.ver.outputs.version }}-${{ steps.ver.outputs.build }}"
+          URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/Waypoint.ipa"
+          if [ -z "$RELEASE_NOTES" ]; then
+            export RELEASE_NOTES="$(git log -1 --pretty=%s)"
+          fi
+          python3 scripts/update_source.py Waypoint.ipa Payload/Locus.app/Info.plist "$URL" source.json \
+            "https://raw.githubusercontent.com/${{ github.repository }}/main"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          git commit -m "source.json: Waypoint ${{ steps.ver.outputs.version }} (${{ steps.ver.outputs.build }})" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main
+
       - name: Publish "Latest build" release
         uses: softprops/action-gh-release@v2
         with:
