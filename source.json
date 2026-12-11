@@ -1,0 +1,41 @@
+{
+  "name": "Waypoint",
+  "identifier": "com.vignesh.waypoint.source",
+  "subtitle": "On-device iPhone location changer",
+  "description": "Waypoint changes your iPhone's location right on the phone: teleport, walk or drive along real roads with realistic traffic, lock your spot. Needs LocalDevVPN and a one-time pairing.",
+  "iconURL": "https://raw.githubusercontent.com/vigneshpullannagari-wq/waypoint/main/Locus/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/vigneshpullannagari-wq/waypoint",
+  "tintColor": "#22C3B0",
+  "news": [],
+  "apps": [
+    {
+      "versions": [
+        {
+          "version": "2.9.1",
+          "buildVersion": "20",
+          "date": "2026-12-11T16:52:18Z",
+          "localizedDescription": "SideStore source: versioned releases + source.json updated by each build",
+          "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.1-20/Waypoint.ipa",
+          "size": 4581442,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "name": "Waypoint",
+      "bundleIdentifier": "com.vignesh.waypoint",
+      "developerName": "Vignesh",
+      "subtitle": "Teleport, walk or drive anywhere",
+      "localizedDescription": "Change your iPhone's location on the phone itself. Teleport, Walk there / Drive there along real roads with realistic traffic, lock your spot, saved places and routes. Based on Locus (MIT).",
+      "iconURL": "https://raw.githubusercontent.com/vigneshpullannagari-wq/waypoint/main/Locus/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#22C3B0",
+      "category": "utilities",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Waypoint uses the local network to advertise as a pairable host (iOS 27 pairing) and to reach the developer tunnel (LocalDevVPN) for GPS override.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "Waypoint keeps a light location session alive so simulated GPS can stay active in the background.",
+          "NSLocationWhenInUseUsageDescription": "Waypoint uses your real location so you can aim the map and return home after teleporting."
+        }
+      }
+    }
+  ]
+}
