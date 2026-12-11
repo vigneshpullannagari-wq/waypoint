@@ -11,6 +11,15 @@
     {
       "versions": [
         {
+          "version": "2.9.2",
+          "buildVersion": "21",
+          "date": "2026-12-11T17:15:54Z",
+          "localizedDescription": "2.9.2: remove the expiry row from Settings too",
+          "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.2-21/Waypoint.ipa",
+          "size": 4570774,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.9.1",
           "buildVersion": "20",
           "date": "2026-12-11T16:52:18Z",
