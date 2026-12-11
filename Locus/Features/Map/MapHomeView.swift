@@ -58,6 +58,8 @@ struct MapHomeView: View {
         var route: [CLLocationCoordinate2D]?
         var routeKind: RouteBuilder.RouteKind?
         var seconds: TimeInterval?
+        /// Trip time for this exact route at every traffic level, for the picker on the card.
+        var secondsByTraffic: [TrafficLevel: TimeInterval] = [:]
 
         /// Same trip (ignores the route details being filled in).
         func isSameTrip(as other: PendingAction?) -> Bool {
@@ -70,6 +72,7 @@ struct MapHomeView: View {
         static func == (a: Self, b: Self) -> Bool {
             a.isSameTrip(as: b) && a.name == b.name
                 && a.route?.count == b.route?.count && a.seconds == b.seconds
+                && a.secondsByTraffic == b.secondsByTraffic
         }
     }
 
@@ -808,20 +811,71 @@ struct MapHomeView: View {
     /// and work out the trip time with the same traffic model the trip will use.
     private func prepareTrip(_ action: PendingAction) {
         guard let mode = action.mode, let start = session.simulated ?? session.realCoordinate else { return }
-        let traffic = session.trafficLevel
         Task {
             let route = await RouteBuilder.smartRoute(from: start, to: action.coordinate, mode: mode)
             let path = RoutePath(route.points)
-            let seconds = await Task.detached(priority: .userInitiated) {
-                MotionModel.estimateDuration(of: path, mode: mode, base: mode.baseSpeed, traffic: traffic)
-            }.value
+            // Time the same route at every traffic level, all at once.
+            let times = await withTaskGroup(of: (TrafficLevel, TimeInterval).self) { group in
+                for level in TrafficLevel.allCases {
+                    group.addTask(priority: .userInitiated) {
+                        (level, MotionModel.estimateDuration(of: path, mode: mode, base: mode.baseSpeed, traffic: level))
+                    }
+                }
+                var result: [TrafficLevel: TimeInterval] = [:]
+                for await (level, seconds) in group { result[level] = seconds }
+                return result
+            }
             // Still the same question on screen?
             guard var current = pendingAction, current.isSameTrip(as: action) else { return }
             current.route = route.points
             current.routeKind = route.kind
-            current.seconds = seconds
+            current.secondsByTraffic = times
+            current.seconds = times[session.trafficLevel]
             pendingAction = current
             withAnimation(.easeInOut(duration: 0.25)) { routeCoords = route.points }
+        }
+    }
+
+    /// Four small tiles: traffic level + trip time on this route. Tap to choose.
+    private func trafficPicker(_ times: [TrafficLevel: TimeInterval]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("TRAFFIC")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+                .tracking(0.5)
+            HStack(spacing: 8) {
+                ForEach(TrafficLevel.allCases) { level in
+                    let selected = session.trafficLevel == level
+                    Button {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(.easeInOut(duration: 0.15)) { session.trafficLevel = level }
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: level.icon)
+                                .font(.subheadline.weight(.semibold))
+                                .frame(height: 18)
+                            Text(level == .empty ? "Empty" : level.title)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                            Text(times[level].map(Format.duration) ?? "—")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(selected ? Color.black : Color.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(selected ? LocusTheme.accent : Color.primary.opacity(0.06))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(level.title) traffic, \(times[level].map(Format.duration) ?? "unknown")")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
         }
     }
 
@@ -891,10 +945,9 @@ struct MapHomeView: View {
 
             HStack(spacing: 8) {
                 if let mode = action.mode {
-                    if let route = action.route, let seconds = action.seconds {
+                    if let route = action.route, let seconds = action.secondsByTraffic[session.trafficLevel] ?? action.seconds {
                         InfoPill(icon: "clock", text: Format.duration(seconds))
                         InfoPill(icon: "point.topleft.down.to.point.bottomright.curvepath", text: "\(Format.distance(SpoofSession.length(of: route))) by road")
-                        InfoPill(icon: session.trafficLevel.icon, text: "\(session.trafficLevel.title) traffic")
                     } else {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
@@ -916,6 +969,10 @@ struct MapHomeView: View {
                     InfoPill(icon: "bolt.fill", text: "Instant")
                 }
             }
+            if action.mode != nil && !action.secondsByTraffic.isEmpty {
+                trafficPicker(action.secondsByTraffic)
+            }
+
             if action.routeKind == .joinedNearestRoad {
                 Label("No road goes right to this spot, so the last short bit is on foot-paths.", systemImage: "road.lanes")
                     .font(.caption)
