@@ -11,6 +11,15 @@
     {
       "versions": [
         {
+          "version": "2.9.3",
+          "buildVersion": "22",
+          "date": "2026-12-11T17:36:44Z",
+          "localizedDescription": "2.9.3: traffic picker with trip times on the Walk/Drive there card",
+          "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.3-22/Waypoint.ipa",
+          "size": 4590811,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.9.2",
           "buildVersion": "21",
           "date": "2026-12-11T17:15:54Z",
