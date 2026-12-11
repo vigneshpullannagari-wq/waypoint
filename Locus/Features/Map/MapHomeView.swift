@@ -54,12 +54,22 @@ struct MapHomeView: View {
         var name: String?
         /// nil = teleport; otherwise walk / drive there along roads.
         var mode: TravelMode?
+        /// Worked out while the card is showing, so the time is real and Start uses this exact route.
+        var route: [CLLocationCoordinate2D]?
+        var routeKind: RouteBuilder.RouteKind?
+        var seconds: TimeInterval?
+
+        /// Same trip (ignores the route details being filled in).
+        func isSameTrip(as other: PendingAction?) -> Bool {
+            guard let other else { return false }
+            return coordinate.latitude == other.coordinate.latitude
+                && coordinate.longitude == other.coordinate.longitude
+                && mode == other.mode
+        }
 
         static func == (a: Self, b: Self) -> Bool {
-            a.coordinate.latitude == b.coordinate.latitude
-                && a.coordinate.longitude == b.coordinate.longitude
-                && a.name == b.name
-                && a.mode == b.mode
+            a.isSameTrip(as: b) && a.name == b.name
+                && a.route?.count == b.route?.count && a.seconds == b.seconds
         }
     }
 
@@ -795,16 +805,50 @@ struct MapHomeView: View {
     private func requestTravel(_ coordinate: CLLocationCoordinate2D, mode: TravelMode) {
         UISelectionFeedbackGenerator().selectionChanged()
         if confirmTeleport {
-            pendingAction = PendingAction(coordinate: coordinate, name: pinPlaceName, mode: mode)
+            let action = PendingAction(coordinate: coordinate, name: pinPlaceName, mode: mode)
+            pendingAction = action
+            prepareTrip(action)
         } else {
             perform(PendingAction(coordinate: coordinate, name: pinPlaceName, mode: mode))
         }
     }
 
+    /// While the card asks "Drive to …?", find the real route, preview it on the map,
+    /// and work out the trip time with the same traffic model the trip will use.
+    private func prepareTrip(_ action: PendingAction) {
+        guard let mode = action.mode, let start = session.simulated ?? session.realCoordinate else { return }
+        let traffic = session.trafficLevel
+        Task {
+            let route = await RouteBuilder.smartRoute(from: start, to: action.coordinate, mode: mode)
+            let path = RoutePath(route.points)
+            let seconds = await Task.detached(priority: .userInitiated) {
+                MotionModel.estimateDuration(of: path, mode: mode, base: mode.baseSpeed, traffic: traffic)
+            }.value
+            // Still the same question on screen?
+            guard var current = pendingAction, current.isSameTrip(as: action) else { return }
+            current.route = route.points
+            current.routeKind = route.kind
+            current.seconds = seconds
+            pendingAction = current
+            withAnimation(.easeInOut(duration: 0.25)) { routeCoords = route.points }
+        }
+    }
+
+    private func cancelPending() {
+        if pendingAction?.route != nil && !session.routeActive {
+            withAnimation(.easeOut(duration: 0.2)) { routeCoords.removeAll() }
+        }
+        pendingAction = nil
+    }
+
     private func perform(_ action: PendingAction) {
         pendingAction = nil
         if let mode = action.mode {
-            travelToPin(action.coordinate, mode: mode)
+            if let route = action.route, route.count > 1 {
+                startTrip(route, kind: action.routeKind ?? .roads, mode: mode, name: action.name)
+            } else {
+                travelToPin(action.coordinate, mode: mode)
+            }
         } else {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             session.teleport(to: action.coordinate, name: action.name, pairing: pairing)
@@ -855,17 +899,40 @@ struct MapHomeView: View {
             }
 
             HStack(spacing: 8) {
-                if let away {
-                    InfoPill(icon: "point.topleft.down.to.point.bottomright.curvepath", text: "\(Format.distance(away)) away")
-                }
-                if let mode = action.mode, let away {
-                    InfoPill(icon: mode.icon, text: "about \(Format.duration(away * 1.3 / session.averageSpeed(for: mode)))")
-                } else if action.mode == nil {
+                if let mode = action.mode {
+                    if let route = action.route, let seconds = action.seconds {
+                        InfoPill(icon: "clock", text: Format.duration(seconds))
+                        InfoPill(icon: "point.topleft.down.to.point.bottomright.curvepath", text: "\(Format.distance(SpoofSession.length(of: route))) by road")
+                        InfoPill(icon: session.trafficLevel.icon, text: "\(session.trafficLevel.title) traffic")
+                    } else {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Finding route…")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        if let away {
+                            InfoPill(icon: mode.icon, text: "\(Format.distance(away)) away")
+                        }
+                    }
+                } else {
+                    if let away {
+                        InfoPill(icon: "point.topleft.down.to.point.bottomright.curvepath", text: "\(Format.distance(away)) away")
+                    }
                     InfoPill(icon: "bolt.fill", text: "Instant")
                 }
-                if action.name == nil {
-                    InfoPill(icon: "scope", text: Format.coordinate(action.coordinate))
-                }
+            }
+            if action.routeKind == .joinedNearestRoad {
+                Label("No road goes right to this spot, so the last short bit is on foot-paths.", systemImage: "road.lanes")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if action.routeKind == .straightLine {
+                Label("No roads nearby. This trip goes in a straight line.", systemImage: "arrow.up.right")
+                    .font(.caption)
+                    .foregroundStyle(LocusTheme.statusWarn)
             }
 
             VStack(spacing: 10) {
@@ -874,7 +941,7 @@ struct MapHomeView: View {
                 }
                 .disabled(session.isBusy)
                 Button {
-                    pendingAction = nil
+                    cancelPending()
                 } label: {
                     Text("Cancel")
                         .font(.body.weight(.semibold))
@@ -1364,20 +1431,25 @@ struct MapHomeView: View {
         session.travelMode = mode
         routingMode = mode
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let name = pinPlaceName
         Task {
             let route = await RouteBuilder.smartRoute(from: start, to: pin, mode: mode)
-            let path = route.points
-            switch route.kind {
-            case .roads: break
-            case .joinedNearestRoad: showToast("Joined the nearest road", icon: "road.lanes")
-            case .straightLine: showToast("No roads nearby, going straight", icon: "arrow.up.right")
-            }
             routingMode = nil
-            routeCoords = path
-            let name = pinPlaceName
-            session.followRoute(path, loop: false, pairing: pairing)
-            if let name { session.simulatedLabel = "To \(name)" }
+            startTrip(route.points, kind: route.kind, mode: mode, name: name)
         }
+    }
+
+    private func startTrip(_ path: [CLLocationCoordinate2D], kind: RouteBuilder.RouteKind, mode: TravelMode, name: String?) {
+        switch kind {
+        case .roads: break
+        case .joinedNearestRoad: showToast("Joined the nearest road", icon: "road.lanes")
+        case .straightLine: showToast("No roads nearby, going straight", icon: "arrow.up.right")
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        session.travelMode = mode
+        routeCoords = path
+        session.followRoute(path, loop: false, pairing: pairing)
+        if let name { session.simulatedLabel = "To \(name)" }
     }
 
     private func buildRoadRoute() {

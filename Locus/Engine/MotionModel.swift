@@ -383,38 +383,51 @@ struct RoutePath {
         )
     }
 
-    /// Sharpest direction change (degrees) within `lookahead` metres ahead.
+    /// Sharpest bend (degrees) within `lookahead` metres ahead.
+    ///
+    /// Measured over 25 m stretches of road, not single points: Apple Maps draws curves
+    /// and even junction turns as many tiny segments of a few degrees each, so looking at
+    /// one point at a time misses almost every real bend.
     func turnAhead(at meters: CLLocationDistance, lookahead: CLLocationDistance = 35) -> Double {
-        guard points.count > 2 else { return 0 }
-        var i = segmentIndex(at: meters)
+        let span: CLLocationDistance = 25
+        guard length > span * 2 else { return 0 }
         var sharpest = 0.0
-        while i + 2 < points.count && cumulative[i + 1] - meters <= lookahead {
-            let h1 = Self.bearing(points[i], points[i + 1])
-            let h2 = Self.bearing(points[i + 1], points[i + 2])
-            var change = abs(h2 - h1).truncatingRemainder(dividingBy: 360)
-            if change > 180 { change = 360 - change }
-            // Ignore tiny zig-zags from very short road-geometry segments.
-            if cumulative[i + 2] - cumulative[i + 1] > 2 { sharpest = max(sharpest, change) }
-            i += 1
+        var d: CLLocationDistance = -span / 2      // include the bend we're in right now
+        while d <= lookahead {
+            let a = meters + d
+            guard a + 2 * span <= length else { break }
+            if a >= 0 {
+                let p0 = coordinate(at: a), p1 = coordinate(at: a + span), p2 = coordinate(at: a + 2 * span)
+                sharpest = max(sharpest, Self.angle(Self.bearing(p0, p1), Self.bearing(p1, p2)))
+            }
+            d += 10
         }
         return sharpest
     }
 
-    /// Metres of road ahead before the next turn sharper than `threshold` degrees
-    /// (stops counting at `limit`).
-    func straightAhead(at meters: CLLocationDistance, threshold: Double = 30, limit: CLLocationDistance = 2000) -> CLLocationDistance {
-        guard points.count > 2 else { return max(0, length - meters) }
-        var i = segmentIndex(at: meters)
-        while i + 2 < points.count {
-            let ahead = cumulative[i + 1] - meters
-            if ahead >= limit { return limit }
-            var change = abs(Self.bearing(points[i + 1], points[i + 2]) - Self.bearing(points[i], points[i + 1]))
-                .truncatingRemainder(dividingBy: 360)
-            if change > 180 { change = 360 - change }
-            if change > threshold && cumulative[i + 2] - cumulative[i + 1] > 2 { return max(0, ahead) }
-            i += 1
+    /// Metres of road ahead that stay within `threshold` degrees of the current heading
+    /// (stops counting at `limit`). A long curve counts as a bend even if every single
+    /// segment of it is tiny.
+    func straightAhead(at meters: CLLocationDistance, threshold: Double = 20, limit: CLLocationDistance = 2000) -> CLLocationDistance {
+        let step: CLLocationDistance = 25
+        guard meters + step < length else { return max(0, length - meters) }
+        let heading = Self.bearing(coordinate(at: meters), coordinate(at: meters + step))
+        var d = step
+        while d < limit {
+            let a = meters + d
+            if a + step > length { return min(limit, max(0, length - meters)) }
+            let h = Self.bearing(coordinate(at: a), coordinate(at: a + step))
+            if Self.angle(heading, h) > threshold { return d }
+            d += step
         }
-        return min(limit, max(0, length - meters))
+        return limit
+    }
+
+    /// Smallest difference between two compass bearings, 0–180°.
+    static func angle(_ h1: Double, _ h2: Double) -> Double {
+        var change = abs(h2 - h1).truncatingRemainder(dividingBy: 360)
+        if change > 180 { change = 360 - change }
+        return change
     }
 
     private func segmentIndex(at meters: CLLocationDistance) -> Int {
