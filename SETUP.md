@@ -96,7 +96,7 @@ Done. The pairing is saved on the phone.
 
 ## Expiry (free Apple ID)
 
-Installs from iloader stop opening after **7 days** ("Waypoint is not available"). The exact date is in **Settings → About → Install**. Reinstall the same Waypoint.ipa with iloader to reset it to 7 days (saved places and pairing stay, as long as you don't delete the app first). Installing through SideStore instead lets it refresh on the phone.
+Installs from iloader stop opening after **7 days** ("Waypoint is not available"). Reinstall the same Waypoint.ipa with iloader to reset it to 7 days (saved places and pairing stay, as long as you don't delete the app first). Installing through SideStore instead lets it refresh on the phone.
 
 ## If something goes wrong
 
