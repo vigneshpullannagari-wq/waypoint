@@ -9,7 +9,7 @@ struct RootView: View {
         MapHomeView()
             .onAppear {
                 session.restoreLockIfNeeded(pairing: pairing)
-                AppExpiry.scheduleReminders()
+                AppExpiry.clearOldReminders()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { session.restoreLockIfNeeded(pairing: pairing) }

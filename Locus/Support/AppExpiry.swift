@@ -40,31 +40,11 @@ enum AppExpiry {
         return f.string(from: date)
     }
 
-    /// Reminders before the install stops opening. Safe to call on every launch.
-    static func scheduleReminders() {
-        guard let date else { return }
-        let center = UNUserNotificationCenter.current()
-        let ids = ["expiry-2d", "expiry-1d", "expiry-3h"]
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let reminders: [(String, TimeInterval, String)] = [
-                ("expiry-2d", 2 * 86_400, "Waypoint stops opening in 2 days. Reinstall it with iloader on your Mac to reset it to 7 days."),
-                ("expiry-1d", 86_400, "Waypoint stops opening tomorrow. Reinstall it with iloader before you head out."),
-                ("expiry-3h", 3 * 3600, "Waypoint stops opening in 3 hours. Reinstall it with iloader now."),
-            ]
-            for (id, before, body) in reminders {
-                let fire = date.addingTimeInterval(-before)
-                guard fire > Date().addingTimeInterval(60) else { continue }
-                let content = UNMutableNotificationContent()
-                content.title = "Waypoint is about to expire"
-                content.body = body
-                content.sound = .default
-                let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-                center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-            }
-        }
+    /// Expiry reminders were removed. Clears any that an earlier version scheduled.
+    static func clearOldReminders() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: ["expiry-2d", "expiry-1d", "expiry-3h"]
+        )
     }
 
     /// embedded.mobileprovision is a signed (CMS) blob with a plain XML plist inside.
