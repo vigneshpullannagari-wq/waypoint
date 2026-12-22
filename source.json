@@ -17,7 +17,8 @@
           "localizedDescription": "2.9.3: traffic picker with trip times on the Walk/Drive there card",
           "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.3-22/Waypoint.ipa",
           "size": 4590811,
-          "minOSVersion": "18.0"
+          "minOSVersion": "18.0",
+          "absoluteVersion": "2.9.3.22"
         },
         {
           "version": "2.9.2",
@@ -26,7 +27,8 @@
           "localizedDescription": "2.9.2: remove the expiry row from Settings too",
           "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.2-21/Waypoint.ipa",
           "size": 4570774,
-          "minOSVersion": "18.0"
+          "minOSVersion": "18.0",
+          "absoluteVersion": "2.9.2.21"
         },
         {
           "version": "2.9.1",
@@ -35,7 +37,8 @@
           "localizedDescription": "SideStore source: versioned releases + source.json updated by each build",
           "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.1-20/Waypoint.ipa",
           "size": 4581442,
-          "minOSVersion": "18.0"
+          "minOSVersion": "18.0",
+          "absoluteVersion": "2.9.1.20"
         }
       ],
       "name": "Waypoint",
@@ -53,7 +56,18 @@
           "NSLocationAlwaysAndWhenInUseUsageDescription": "Waypoint keeps a light location session alive so simulated GPS can stay active in the background.",
           "NSLocationWhenInUseUsageDescription": "Waypoint uses your real location so you can aim the map and return home after teleporting."
         }
-      }
+      },
+      "appID": "com.vignesh.waypoint",
+      "version": "2.9.3",
+      "absoluteVersion": "2.9.3.22",
+      "versionDate": "2026-12-11T17:36:44Z",
+      "versionDescription": "2.9.3: traffic picker with trip times on the Walk/Drive there card",
+      "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.3-22/Waypoint.ipa",
+      "size": 4590811,
+      "screenshotURLs": []
     }
-  ]
+  ],
+  "sourceURL": "https://raw.githubusercontent.com/vigneshpullannagari-wq/waypoint/main/source.json",
+  "version": 1,
+  "apiVersion": "v1"
 }

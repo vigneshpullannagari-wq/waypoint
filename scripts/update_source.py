@@ -25,6 +25,10 @@ source.update({
     "iconURL": f"{raw_base}/Locus/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
     "website": "https://github.com/vigneshpullannagari-wq/waypoint",
     "tintColor": "#22C3B0",
+    # Older SideStore builds need these (same as SideStore's own community source).
+    "sourceURL": f"{raw_base}/source.json",
+    "version": 1,
+    "apiVersion": "v1",
 })
 source.setdefault("news", [])
 
@@ -55,9 +59,22 @@ entry = {
     "size": os.path.getsize(ipa),
     "minOSVersion": min_os,
 }
+entry["absoluteVersion"] = f"{version}.{build}"
 # Newest first; replace an existing entry for the same version + build.
 app["versions"] = [entry] + [v for v in app.get("versions", [])
                              if not (v.get("version") == version and str(v.get("buildVersion")) == build)][:9]
+
+# Older-style copies of the newest version at the app level (older SideStore reads these).
+app.update({
+    "appID": app["bundleIdentifier"],
+    "version": entry["version"],
+    "absoluteVersion": entry["absoluteVersion"],
+    "versionDate": entry["date"],
+    "versionDescription": entry["localizedDescription"],
+    "downloadURL": entry["downloadURL"],
+    "size": entry["size"],
+    "screenshotURLs": app.get("screenshotURLs", []),
+})
 
 json.dump(source, open(source_path, "w"), indent=2)
 print(f"source.json: Waypoint {version} ({build}) -> {download_url}")
