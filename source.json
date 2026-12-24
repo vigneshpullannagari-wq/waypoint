@@ -11,6 +11,16 @@
     {
       "versions": [
         {
+          "version": "2.10",
+          "buildVersion": "23",
+          "date": "2026-12-24T20:45:41Z",
+          "localizedDescription": "Live Activity on the Lock Screen and Dynamic Island showing whether Waypoint is working",
+          "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.10-23/Waypoint.ipa",
+          "size": 4671069,
+          "minOSVersion": "18.0",
+          "absoluteVersion": "2.10.23"
+        },
+        {
           "version": "2.9.3",
           "buildVersion": "22",
           "date": "2026-12-11T17:36:44Z",
@@ -58,12 +68,12 @@
         }
       },
       "appID": "com.vignesh.waypoint",
-      "version": "2.9.3",
-      "absoluteVersion": "2.9.3.22",
-      "versionDate": "2026-12-11T17:36:44Z",
-      "versionDescription": "2.9.3: traffic picker with trip times on the Walk/Drive there card",
-      "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.9.3-22/Waypoint.ipa",
-      "size": 4590811,
+      "version": "2.10",
+      "absoluteVersion": "2.10.23",
+      "versionDate": "2026-12-24T20:45:41Z",
+      "versionDescription": "Live Activity on the Lock Screen and Dynamic Island showing whether Waypoint is working",
+      "downloadURL": "https://github.com/vigneshpullannagari-wq/waypoint/releases/download/v2.10-23/Waypoint.ipa",
+      "size": 4671069,
       "screenshotURLs": []
     }
   ],
