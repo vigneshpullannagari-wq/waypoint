@@ -74,6 +74,7 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Locus.app Payload/
+          test -s Payload/Locus.app/PlugIns/WaypointLive.appex/WaypointLive || { echo "Lock Screen extension missing"; exit 1; }
           zip -qry Waypoint.ipa Payload
           size=$(stat -f%z Waypoint.ipa)
           if [ "$size" -lt 1000000 ]; then echo "::error::IPA is only $size bytes, something is missing"; exit 1; fi

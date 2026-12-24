@@ -14,6 +14,7 @@ Based on [Locus](https://github.com/ChrisMack32/Locus) by ChrisMack32 (MIT licen
 - **Walk there / Drive there** along real roads, hands-free, with progress, time left and pause
 - **Realistic traffic**: driving speed changes by itself like Indian city traffic (slow traffic, jams, long signals, braking for turns; about 25 km/h average in the city) and opens up to 70–120 km/h on long straight roads like highways, never above 120. Live speedometer and traffic-aware trip times.
 - **Lock** your location so nothing moves it; it's put back if the connection drops
+- **Lock Screen status**: a Live Activity (Lock Screen + Dynamic Island) shows whether it's working, plus speed, progress and arrival time on trips
 - **Routes**: From → To like Apple Maps, repeat back and forth, draw your own path, GPX import/export
 - **Works without Wi-Fi**: on mobile data it walks you through switching data off for a few seconds while it connects
 - **Places**: Saved / Recent, search, rename, show on map

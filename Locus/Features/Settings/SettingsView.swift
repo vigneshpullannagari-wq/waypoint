@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var localDevVPNInstalled = LocalDevVPN.isInstalled
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system.rawValue
     @AppStorage("waypoint.confirmTeleport") private var confirmTeleport = true
+    @AppStorage(LiveActivityController.enabledKey) private var liveActivity = true
     @Environment(\.scenePhase) private var scenePhase
 
     private var supportsOnDevicePairing: Bool {
@@ -112,6 +113,15 @@ struct SettingsView: View {
                     Text("Movement")
                 } footer: {
                     Text("Drift moves the spoofed spot a few metres now and then while you stand still, like a real GPS signal.")
+                }
+
+                Section {
+                    Toggle("Show on Lock Screen", isOn: $liveActivity)
+                        .tint(LocusTheme.accent)
+                } header: {
+                    Text("Live status")
+                } footer: {
+                    Text("Shows a card on the Lock Screen and in the Dynamic Island while Waypoint is running: green when it's working, amber while connecting, red if it stops, and grey if the app stops responding. Live Activities must also be allowed for Waypoint in iPhone Settings.")
                 }
 
                 Section("Appearance") {

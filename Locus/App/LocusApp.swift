@@ -6,6 +6,7 @@ struct LocusApp: App {
     @StateObject private var pairing = PairingStore()
     @AppStorage(SetupGate.defaultsKey) private var setupComplete = false
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system.rawValue
+    @State private var liveActivity: LiveActivityController?
 
     /// Map when setup finished, or when already paired outside this walkthrough.
     private var showMap: Bool {
@@ -32,6 +33,7 @@ struct LocusApp: App {
                 handleIncoming(url)
             }
             .onAppear {
+                if liveActivity == nil { liveActivity = LiveActivityController(session: session) }
                 if !setupComplete, pairing.hasPairingFile, !SetupGate.isInProgress {
                     SetupGate.markComplete()
                     setupComplete = true
